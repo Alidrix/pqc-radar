@@ -98,11 +98,22 @@ pub fn direction(services: &[Service], now: u64) -> String {
     let exposed = s.services - s.quantum_safe;
     let sentence = if s.services == 0 {
         "Aucun service n'a encore été observé : ce rapport ne permet aucune conclusion.".to_string()
+    } else if exposed == 0 {
+        format!(
+            "Les {} service(s) observés protègent leur échange de clés contre un futur ordinateur quantique. Les certificats restent à traiter, et un service non observé n'est pas couvert.",
+            s.services
+        )
     } else {
         format!(
-            "{exposed} service(s) sur {} ne sont pas protégés contre un futur ordinateur quantique ou sont lisibles dès aujourd'hui. Un attaquant qui enregistre le trafic classique pourrait le déchiffrer plus tard. {} service(s) sont obsolètes ou en clair et à traiter sans attendre.",
+            "{exposed} service(s) sur {} ne sont pas protégés contre un futur ordinateur quantique ou sont lisibles dès aujourd'hui. Un attaquant qui enregistre le trafic classique pourrait le déchiffrer plus tard. {} service(s) sont obsolètes ou en clair et à traiter sans attendre.{}",
             s.services,
-            s.obsolete + s.clear
+            s.obsolete + s.clear,
+            // Non vérifié n'est pas la même chose que vulnérable : le dire.
+            if s.unknown > 0 {
+                format!(" {} n'ont pas pu être vérifiés.", s.unknown)
+            } else {
+                String::new()
+            }
         )
     };
     let _ = write!(body, "<h2>L'essentiel</h2><p>{sentence}</p><h2>Décisions prioritaires</h2><table><tr><th>Service</th><th>Constat</th><th>Action</th></tr>");
@@ -178,7 +189,7 @@ pub fn technical(services: &[Service], now: u64) -> String {
         (
             "d",
             "Chaîne d'approvisionnement",
-            "Résultats de la sonde active sur les services publics des fournisseurs",
+            "À compléter : sonder les services publics des fournisseurs. Seules les sondes lancées depuis la console rejoignent cet inventaire",
         ),
         (
             "f",
@@ -234,6 +245,21 @@ mod tests {
         assert_eq!(iso8601(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso8601(1_798_545_600), "2026-12-29T12:00:00Z");
         assert_eq!(iso8601(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn summary_claims_only_what_was_measured() {
+        let mut inventory = Inventory::default();
+        inventory.add(crate::inventory::tests::obs(
+            Verdict::Hybrid,
+            None,
+            "10.0.0.1:5000",
+        ));
+        let html = direction(&inventory.services(), 0);
+        assert!(html.contains("Les 1 service(s) observés protègent"));
+        assert!(!html.contains("pourrait le déchiffrer"));
+        let annex = technical(&inventory.services(), 0);
+        assert!(annex.contains("À compléter : sonder"));
     }
 
     #[test]

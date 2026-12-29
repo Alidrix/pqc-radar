@@ -280,7 +280,7 @@ pub fn sort_services(all: &mut [Service]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub fn obs(verdict: Verdict, blocker: Option<Blocker>, client: &str) -> Observation {
