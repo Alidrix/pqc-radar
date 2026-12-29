@@ -6,7 +6,7 @@ use crate::same_secret;
 use anyhow::{ensure, Context, Result};
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderName, StatusCode, Uri};
+use axum::http::{header, HeaderName, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
@@ -19,6 +19,8 @@ pub struct Shield {
     token: Option<String>,
     /// Préfixes de chemins relayés ; vide = tous.
     paths: Vec<String>,
+    /// Lire et générer seulement : ni `DELETE`, ni `PUT`, ni `PATCH`.
+    no_changes: bool,
     client: Client<HttpConnector, Body>,
 }
 
@@ -77,6 +79,7 @@ impl Shield {
             upstream: format!("http://{}", uri.authority().expect("vérifié")),
             token,
             paths: Vec::new(),
+            no_changes: false,
             client: Client::builder(TokioExecutor::new()).build_http(),
         })
     }
@@ -85,6 +88,13 @@ impl Shield {
     /// suppression de modèles : un client qui ne fait que de l'inférence n'en a pas besoin.
     pub fn allow_paths(mut self, paths: Vec<String>) -> Shield {
         self.paths = paths;
+        self
+    }
+
+    /// Refuse les méthodes qui modifient : certaines API suppriment un modèle par
+    /// `DELETE /v1/models/{nom}`, sous un chemin d'inférence autorisé.
+    pub fn read_and_generate_only(mut self) -> Shield {
+        self.no_changes = true;
         self
     }
 
@@ -105,6 +115,17 @@ async fn forward(State(shield): State<Arc<Shield>>, mut request: Request) -> Res
         }
         // Le jeton du bouclier ne sort pas vers le service.
         request.headers_mut().remove(header::AUTHORIZATION);
+    }
+    let changes = !matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::POST | Method::OPTIONS
+    );
+    if shield.no_changes && changes {
+        return (
+            StatusCode::FORBIDDEN,
+            "méthode non autorisée par le bouclier",
+        )
+            .into_response();
     }
     if !permitted(&shield.paths, request.uri().path()) {
         return (StatusCode::FORBIDDEN, "chemin non autorisé par le bouclier").into_response();

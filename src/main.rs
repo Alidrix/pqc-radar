@@ -439,7 +439,11 @@ fn run(command: Command) -> Result<()> {
             if inference_only {
                 allow_path.extend(shield::INFERENCE.iter().map(|p| p.to_string()));
             }
-            let shield = shield::Shield::new(&upstream, secret.clone())?.allow_paths(allow_path);
+            let mut shield =
+                shield::Shield::new(&upstream, secret.clone())?.allow_paths(allow_path);
+            if inference_only {
+                shield = shield.read_and_generate_only();
+            }
             eprintln!("Bouclier actif : https://{listen} → {upstream}");
             eprintln!("Certificat à approuver côté client : {}", cert.display());
             if secret.is_some() {

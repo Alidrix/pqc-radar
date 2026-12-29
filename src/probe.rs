@@ -251,7 +251,9 @@ pub fn tls(host: &str, port: u16, allow: &Allow) -> Result<Probe> {
             protocol: Protocol::Tls,
             client: None,
             server: address,
-            name: Some(host.to_string()),
+            // Sonder une adresse ne donne pas de nom : le service observé sur le réseau n'en a pas
+            // non plus, et les deux ne doivent pas faire doublon dans l'inventaire.
+            name: host.parse::<IpAddr>().is_err().then(|| host.to_string()),
             version: Some(version_label(version).into()),
             kex: group.map(algo::group_name),
             cipher: Some(algo::cipher_name(suite)),
@@ -263,6 +265,15 @@ pub fn tls(host: &str, port: u16, allow: &Allow) -> Result<Probe> {
         certificate,
         offered: Vec::new(),
     })
+}
+
+/// Le meilleur échange proposé. Un nom inconnu ne l'emporte jamais sur un algorithme connu.
+fn best_kex(offered: &[String]) -> (Verdict, Option<String>) {
+    offered
+        .iter()
+        .filter_map(|k| Some((algo::ssh_verdict(k)?, k)))
+        .min_by_key(|(v, _)| (*v == Verdict::Unknown, *v))
+        .map_or((Verdict::Unknown, None), |(v, k)| (v, Some(k.clone())))
 }
 
 pub fn ssh(host: &str, port: u16, allow: &Allow) -> Result<Probe> {
@@ -286,12 +297,7 @@ pub fn ssh(host: &str, port: u16, allow: &Allow) -> Result<Probe> {
     };
     // Capacité du serveur : le meilleur algorithme proposé. La présence d'algorithmes SHA-1 à côté
     // est signalée par le verdict « obsolète » seulement s'il n'y a rien de mieux.
-    let best = server
-        .kex
-        .iter()
-        .filter_map(|k| Some((algo::ssh_verdict(k)?, k)))
-        .min_by_key(|(v, _)| *v);
-    let (verdict, kex) = best.map_or((Verdict::Unknown, None), |(v, k)| (v, Some(k.clone())));
+    let (verdict, kex) = best_kex(&server.kex);
     let blocker = (!verdict.is_quantum_safe()).then_some(crate::model::Blocker::Serveur);
     Ok(Probe {
         target: format!("{host}:{port}"),
@@ -333,6 +339,21 @@ mod tests {
         assert!(!allow.permits("evil.com", ip("192.168.1.1")));
         assert!(!allow.permits("notlab", ip("11.0.0.1")));
         assert!(!Allow::default().permits("localhost", ip("127.0.0.1")));
+    }
+
+    #[test]
+    fn unknown_kex_never_hides_a_known_one() {
+        let offered =
+            |list: &[&str]| best_kex(&list.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(
+            offered(&["nouveau-kex@exemple", "curve25519-sha256"]).0,
+            Verdict::Classic
+        );
+        assert_eq!(
+            offered(&["curve25519-sha256", "mlkem768x25519-sha256"]).0,
+            Verdict::Hybrid
+        );
+        assert_eq!(offered(&["nouveau-kex@exemple"]).0, Verdict::Unknown);
     }
 
     #[test]

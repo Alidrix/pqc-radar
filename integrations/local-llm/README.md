@@ -26,8 +26,8 @@ LLM_API_KEY=$(cat pqc-radar-data/shield.token) \
   python3 agent.py --url https://llm.intra:11443/v1 --ca pqc-radar-data/cert.pem "Bonjour"
 ```
 
-`--inference-only` ne relaie que les routes de génération : un client ne peut ni télécharger ni
-supprimer de modèle, fonctions par lesquelles passent plusieurs attaques connues contre les
+`--inference-only` ne relaie que les routes de génération, en `GET`, `HEAD`, `POST` et `OPTIONS` :
+un client ne peut ni télécharger ni supprimer de modèle, fonctions par lesquelles passent plusieurs attaques connues contre les
 serveurs de modèles. `--allow-path /chemin` en ajoute d'autres.
 
 Par défaut, un client qui ne sait pas faire `X25519MLKEM768` (OpenSSL antérieur à 3.5) est refusé ;

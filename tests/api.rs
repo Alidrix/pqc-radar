@@ -208,7 +208,12 @@ async fn inference_only_shield_blocks_model_administration() {
     let shield = Shield::new(&upstream().await, None)
         .unwrap()
         .allow_paths(INFERENCE.iter().map(|p| p.to_string()).collect())
+        .read_and_generate_only()
         .router();
+    for method in ["DELETE", "PUT", "PATCH"] {
+        let (status, _) = call(shield.clone(), method, "/v1/models/qwen", None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method}");
+    }
     for path in ["/v1/chat/completions", "/api/generate", "/api/tags"] {
         let (status, _) = call(shield.clone(), "POST", path, None, None).await;
         assert_eq!(status, StatusCode::OK, "{path}");
