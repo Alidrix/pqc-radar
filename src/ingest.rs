@@ -56,7 +56,8 @@ impl Sender {
     }
 
     /// Vide le canal jusqu'à sa fermeture. L'adresse du client est retirée avant tout envoi.
-    pub fn run(&self, input: Receiver<Observation>) {
+    /// Rend le nombre d'observations qui n'ont pas pu être transmises.
+    pub fn run(&self, input: Receiver<Observation>) -> u64 {
         let mut queue: VecDeque<Observation> = VecDeque::new();
         let mut last = Instant::now();
         let mut lost = 0u64;
@@ -86,7 +87,7 @@ impl Sender {
                             queue.len()
                         );
                         if closed {
-                            return;
+                            return lost + queue.len() as u64;
                         }
                         std::thread::sleep(Duration::from_secs(2));
                     }
@@ -94,7 +95,7 @@ impl Sender {
                 last = Instant::now();
             }
             if closed && queue.is_empty() {
-                return;
+                return lost;
             }
         }
     }

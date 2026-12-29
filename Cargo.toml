@@ -33,6 +33,7 @@ x509-parser = "0.17"
 [dev-dependencies]
 proptest = "1"
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
 lto = "thin"

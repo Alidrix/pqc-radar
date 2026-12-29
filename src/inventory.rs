@@ -23,6 +23,9 @@ struct Key {
     name: Option<String>,
 }
 
+/// Verdict, blocage, échange de clés et version d'une connexion récente.
+type Recent = (Verdict, Option<Blocker>, Option<String>, Option<String>);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Service {
     pub protocol: Protocol,
@@ -46,7 +49,7 @@ pub struct Service {
     #[serde(default)]
     pub samples: Vec<String>,
     #[serde(default)]
-    recent: VecDeque<(Verdict, Option<Blocker>, Option<String>, Option<String>)>,
+    recent: VecDeque<Recent>,
     #[serde(default)]
     was_safe: bool,
     #[serde(default)]
@@ -243,15 +246,13 @@ impl Inventory {
     }
 }
 
+/// Le plus grave d'abord ; à gravité égale, ce que le serveur peut corriger, puis le plus utilisé.
 pub fn sort_services(all: &mut [Service]) {
+    let fixable = |s: &Service| s.blocker == Some(Blocker::Serveur);
     all.sort_by(|a, b| {
-        (b.verdict.weight(), b.count, &a.server, a.port, &a.name).cmp(&(
-            a.verdict.weight(),
-            a.count,
-            &b.server,
-            b.port,
-            &b.name,
-        ))
+        (b.verdict.weight(), fixable(b), b.count)
+            .cmp(&(a.verdict.weight(), fixable(a), a.count))
+            .then_with(|| (a.server, a.port, &a.name).cmp(&(b.server, b.port, &b.name)))
     });
 }
 

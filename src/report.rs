@@ -3,7 +3,7 @@
 
 use crate::assess::{advise, summary, Priority};
 use crate::inventory::Service;
-use crate::model::Verdict;
+use crate::model::{Protocol, Verdict};
 use std::fmt::Write;
 
 pub fn escape(s: &str) -> String {
@@ -43,7 +43,7 @@ pub fn iso8601(ts: u64) -> String {
 const CSS: &str = "*{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,Arial,sans-serif;color:#14215c;max-width:920px;margin:auto;background:#fff;line-height:1.5;font-size:13px}
 header{background:#14215c;color:#fff;padding:24px 30px}header h1{font-size:22px}main{padding:20px 30px}
 h2{font-size:14px;text-transform:uppercase;margin:22px 0 8px}table{width:100%;border-collapse:collapse;font-size:12px}
-th{background:#14215c;color:#fff;text-align:left;padding:6px 8px}td{padding:6px 8px;border-bottom:1px solid #e3e7f2;vertical-align:top;word-break:break-word}
+th{background:#14215c;color:#fff;text-align:left;padding:6px 8px}td{padding:6px 8px;border-bottom:1px solid #e3e7f2;vertical-align:top;overflow-wrap:break-word}td:first-child{overflow-wrap:anywhere}
 .k{display:inline-block;border:1.5px solid #d5daea;border-radius:8px;padding:10px 16px;margin:0 8px 8px 0}.k b{display:block;font-size:26px}
 .t{font-weight:700}.haute{color:#c5221f}.moyenne{color:#a85b00}.ok{color:#1b7f2e}.verifier{color:#5f6b8a}
 footer{padding:14px 30px;font-size:11px;border-top:1px solid #d5daea;margin-top:24px}@media print{header,th{-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}}";
@@ -55,6 +55,9 @@ fn page(title: &str, subtitle: &str, body: &str) -> String {
 }
 
 fn label(s: &Service) -> String {
+    if s.protocol == Protocol::Dns {
+        return format!("Résolveur DNS <small>{}:{}</small>", s.server, s.port);
+    }
     let name = s
         .name
         .as_deref()
@@ -216,7 +219,7 @@ pub fn technical(services: &[Service], now: u64) -> String {
 mod tests {
     use super::*;
     use crate::inventory::Inventory;
-    use crate::model::{Observation, Protocol};
+    use crate::model::Observation;
 
     #[test]
     fn dates() {

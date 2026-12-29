@@ -230,6 +230,10 @@ fn sanitize(mut o: Observation) -> Observation {
 }
 
 async fn ingest(State(app): State<Shared>, Json(batch): Json<Vec<Observation>>) -> Response {
+    // Jamais de mélange entre données fictives et données réelles.
+    if app.demo {
+        return (StatusCode::CONFLICT, "console en démonstration").into_response();
+    }
     let mut inv = app.inventory();
     let n = batch.len();
     batch

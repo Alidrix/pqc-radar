@@ -7,6 +7,7 @@ use pqc_radar::{
 };
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -230,12 +231,21 @@ fn run(command: Command) -> Result<()> {
             let sender = ingest::Sender::new(&console, token, &ca.expect("exigé par clap"))?;
             let (tx, rx) = std::sync::mpsc::sync_channel(10_000);
             let worker = std::thread::spawn(move || sender.run(rx));
+            let dropped = Arc::new(AtomicU64::new(0));
+            let full = dropped.clone();
             let result = start(Box::new(move |o| {
                 // La capture ne doit jamais attendre le réseau : file pleine, observation abandonnée.
-                let _ = tx.try_send(o);
+                if tx.try_send(o).is_err() {
+                    full.fetch_add(1, Ordering::Relaxed);
+                }
             }));
-            let _ = worker.join();
-            result
+            let unsent = worker.join().unwrap_or(0) + dropped.load(Ordering::Relaxed);
+            result?;
+            ensure!(
+                unsent == 0,
+                "{unsent} observation(s) non transmise(s) à la console"
+            );
+            Ok(())
         }
         Command::Analyze { file, out, json } => {
             let mut inventory = Inventory::default();
@@ -404,9 +414,27 @@ fn run(command: Command) -> Result<()> {
             if !allow_classic {
                 eprintln!("Les clients sans X25519MLKEM768 sont refusés.");
             }
-            runtime()?.block_on(shield::serve(shield, listen, tls))
+            runtime()?.block_on(async {
+                tokio::select! {
+                    r = shield::serve(shield, listen, tls) => r,
+                    _ = stop_requested() => Ok(()),
+                }
+            })
         }
     }
+}
+
+/// Ctrl+C, ou SIGTERM envoyé par Docker et systemd.
+async fn stop_requested() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut term) = signal(SignalKind::terminate()) {
+            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 fn run_console(
@@ -451,9 +479,11 @@ fn run_console(
     if demo {
         let app = app.clone();
         std::thread::spawn(move || {
-            for i in 0u64.. {
+            let mut i = 0u64;
+            loop {
                 app.inventory().add(demo::observation(i, model::now()));
                 std::thread::sleep(Duration::from_millis(if i < 60 { 10 } else { 900 }));
+                i += 1;
             }
         });
     } else if let Some(file) = source.file.clone() {
@@ -511,7 +541,7 @@ fn run_console(
         }
         tokio::select! {
             r = server::serve(app.clone(), listen, tls) => r,
-            _ = tokio::signal::ctrl_c() => {
+            _ = stop_requested() => {
                 if !demo {
                     app.inventory().save(&state_file)?;
                 }
