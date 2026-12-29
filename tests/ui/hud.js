@@ -10,19 +10,30 @@ const check = (ok, label) => {
   if (!ok) failures++;
 };
 
-/** Les 22 services du laboratoire, dont cinq en clair sur la même machine : le cas le plus serré. */
-const DENSE = [
-  ["ftp", 3, 21, null, "clair"], ["telnet", 3, 23, null, "clair"], ["pop3", 3, 110, null, "clair"],
-  ["imap", 3, 143, null, "clair"], ["ldap", 3, 389, null, "clair"], ["http", 5, 80, "imprimante.lab", "clair"],
-  ["dns", 2, 53, "paie.exemple.lab", "clair"], ["tls", 6, 443, "rsa.lab", "obsolete"],
-  ["wireguard", 4, 51820, null, "classique"], ["ike", 13, 500, null, "classique"], ["ike", 14, 500, null, "hybride"],
-  ["tls", 7, 443, "ancien-client.lab", "classique"], ["tls", 8, 443, "tls12.lab", "classique"],
-  ["tls", 9, 443, "classique.lab", "classique"], ["ssh", 10, 22, "OpenSSH_10.2p1", "classique"],
-  ["ssh", 11, 22, "OpenSSH_10.2p1", "hybride"], ["quic", 12, 443, "quic-ancien.lab", "classique"],
-  ["quic", 15, 443, "quic.lab", "hybride"], ["tls", 16, 443, "hybride.lab", "hybride"],
-  ["smtp", 17, 25, "smtp.lab", "hybride"], ["imap", 17, 143, "imap.lab", "hybride"],
-  ["ldap", 18, 389, "annuaire.lab", "hybride"],
-];
+/** Les 22 services du laboratoire. La place d'un point dépend de l'adresse de son conteneur, que
+ *  Docker attribue à sa guise : chaque tirage en donne une autre. */
+function lab(seed) {
+  let state = seed;
+  const random = (n) => (state = (state * 48271) % 2147483647) % n;
+  const hosts = Array.from({ length: 13 }, (_, i) => i + 2);
+  for (let i = hosts.length - 1; i > 0; i--) {
+    const j = random(i + 1);
+    [hosts[i], hosts[j]] = [hosts[j], hosts[i]];
+  }
+  const [hybride, classique, tls12, rsa, sshh, sshc, dns, web, mail, quic, vpnh, vpnc, wg] = hosts;
+  return [
+    ["tls", hybride, 4433, "hybride.lab", "hybride"], ["tls", classique, 4434, "classique.lab", "classique"],
+    ["tls", hybride, 4433, "ancien-client.lab", "classique"], ["tls", tls12, 4435, "tls12.lab", "classique"],
+    ["tls", rsa, 4436, "rsa.lab", "obsolete"], ["ssh", sshh, 22, "OpenSSH_10.2p1", "hybride"],
+    ["ssh", sshc, 22, "OpenSSH_10.2p1", "classique"], ["dns", dns, 53, "paie.exemple.lab", "clair"],
+    ["http", web, 80, "imprimante.lab", "clair"], ["smtp", mail, 25, "smtp.lab", "hybride"],
+    ["imap", mail, 143, "imap.lab", "hybride"], ["ldap", mail, 389, "annuaire.lab", "hybride"],
+    ["imap", mail, 143, null, "clair"], ["pop3", mail, 110, null, "clair"], ["ftp", mail, 21, null, "clair"],
+    ["ldap", mail, 389, null, "clair"], ["telnet", mail, 23, null, "clair"], ["quic", quic, 4443, "quic.lab", "hybride"],
+    ["quic", quic, 4443, "quic-ancien.lab", "classique"], ["ike", vpnh, 500, null, "hybride"],
+    ["ike", vpnc, 500, null, "classique"], ["wireguard", wg, 51820, null, "classique"],
+  ];
+}
 
 /** Part des pixels noirs (transparents sur OLED), mesurée dans le navigateur lui-même. */
 async function blackShare(page) {
@@ -153,29 +164,54 @@ async function blackShare(page) {
     check(crossed.length === 0, `${width}×${height} étiquettes sans chevauchement ${crossed.join(", ")}`);
     await page.screenshot({ path: path.join(out, `hud-${name}.png`) });
   }
+  // DRAWS=300 pour un balayage plus large que celui de l'intégration continue.
+  const draws = Number(process.env.DRAWS ?? 20);
   const dense = await context.newPage();
+  let seed = 1;
   await dense.route("**/api/state*", async (route) => {
     const response = await route.fetch();
     const state = await response.json();
-    state.services = DENSE.map(([protocol, host, port, name, verdict]) =>
+    state.services = lab(seed).map(([protocol, host, port, name, verdict]) =>
       ({ ...state.services[0], protocol, server: `172.19.0.${host}`, port, name, verdict }));
     await route.fulfill({ response, json: state });
   });
-  for (const [width, height] of [[1920, 994], [1280, 720]]) {
+  for (const [width, height] of [[1920, 994], [1440, 820], [1280, 720]]) {
     await dense.setViewportSize({ width, height });
     await dense.goto(`${url}/#${token}`);
-    await dense.waitForTimeout(1500);
-    const unnamed = await dense.evaluate(() => [...document.querySelectorAll("#radar .blip")]
-      .filter((b) => !b.querySelector("text").textContent)
-      .map((b) => b.getAttribute("aria-label")));
-    const count = await dense.locator("#radar .blip").count();
-    check(count === 22 && unnamed.length === 0, `${width}×${height} 22 services, chacun nommé ${unnamed.join(" | ")}`);
+    await dense.locator("#radar .blip").nth(21).waitFor({ state: "attached" });
+    const bad = [];
+    for (seed = 1; seed <= draws; seed++) {
+      // Un changement de taille fait redessiner : attendre le relevé suivant, puis mesurer.
+      await dense.evaluate(async () => {
+        const response = new Promise((done) => new PerformanceObserver((list, observer) => {
+          if (list.getEntries().some((e) => e.name.includes("/api/state"))) { observer.disconnect(); done(); }
+        }).observe({ entryTypes: ["resource"] }));
+        await response;
+        await new Promise((done) => setTimeout(done, 50));
+        // Les points glissent vers leur place : mesurer sans attendre la fin du glissement.
+        for (const b of document.querySelectorAll("#radar .blip")) b.style.transition = "none";
+      });
+      const result = await dense.evaluate(() => {
+        const blips = [...document.querySelectorAll("#radar .blip")];
+        const boxes = blips.map((b) => b.querySelector("text")).filter((t) => t.textContent).map((t) => t.getBoundingClientRect());
+        const crossed = boxes.some((p, i) => boxes.slice(i + 1).some((q) =>
+          Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2));
+        return { count: blips.length, unnamed: blips.length - boxes.length, crossed };
+      });
+      if (result.count !== 22 || result.unnamed || result.crossed) bad.push(`tirage ${seed} : ${JSON.stringify(result)}`);
+    }
+    check(bad.length === 0, `${width}×${height} ${draws} dispositions du laboratoire, 22 noms sans chevauchement ${bad.slice(0, 3).join(" ; ")}${bad.length > 3 ? ` (+${bad.length - 3})` : ""}`);
   }
   await dense.close();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(600);
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "téléphone sans défilement horizontal");
+  // Le décalage anti-marquage, forcé ici pour ne pas dépendre de l'heure à laquelle il survient.
+  await page.evaluate(() => document.getElementById("stage").style.setProperty("--shift-x", "4px"));
+  await page.waitForTimeout(2600);
+  const spill = await page.evaluate(() => [...document.querySelectorAll("body *")]
+    .filter((e) => e.getBoundingClientRect().right > innerWidth + 1)
+    .map((e) => `${e.tagName}#${e.id}.${e.getAttribute("class")} ${(e.textContent || "").slice(0, 30)} → ${Math.round(e.getBoundingClientRect().right)}`));
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `téléphone sans défilement horizontal ${spill.slice(0, 4).join(" | ")}`);
   const crowded = await colliding();
   check(crowded.length === 0, `téléphone, étiquettes sans chevauchement ${crowded.join(", ")}`);
   await page.screenshot({ path: path.join(out, "hud-mobile.png"), fullPage: true });

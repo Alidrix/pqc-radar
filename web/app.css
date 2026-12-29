@@ -10,7 +10,7 @@
 [hidden] { display: none !important; }
 html, body { background: #000; color: var(--ink); }
 body { font: 14px/1.4 "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-#stage { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; padding: 14px 18px; gap: 10px; transition: transform 2s ease, opacity .3s; }
+#stage { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; padding: 14px 18px; gap: 10px; transform: translate(var(--shift-x, 0px), var(--shift-y, 0px)); transition: transform 2s ease, opacity .3s; }
 body.mirror #stage { scale: -1 1; }
 h2 { font-size: 11px; font-weight: 600; letter-spacing: .32em; text-transform: uppercase; color: var(--line); margin: 10px 0 8px; display: flex; align-items: center; gap: 10px; }
 h2::after { content: ""; height: 1px; flex: 1; background: linear-gradient(90deg, var(--faint), transparent); }
@@ -127,7 +127,8 @@ body.idle .demo { opacity: 1; }
 
 @media (max-width: 1000px) {
   body { overflow: auto; }
-  #stage { height: auto; min-height: 100dvh; padding: 10px; }
+  /* Pas de décalage latéral : la page défilerait de côté. */
+  #stage { height: auto; min-height: 100dvh; padding: 10px; transform: translate(0px, var(--shift-y, 0px)); }
   main { grid-template-columns: 1fr; }
   #center { order: -1; aspect-ratio: 1; }
   .panel { overflow: visible; }
