@@ -4,7 +4,7 @@
 
 use crate::algo;
 use crate::model::{Blocker, Observation, Protocol, Verdict};
-use crate::proto::{dns, http, quic, ssh, tls};
+use crate::proto::{dns, http, plain, quic, ssh, tls};
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr};
@@ -57,7 +57,17 @@ enum Kind {
     Tls,
     Ssh,
     Http,
+    /// Protocole à STARTTLS, sens client → serveur.
+    Client(plain::App),
+    /// Le même, sens serveur → client.
+    Server(plain::App),
     Done,
+}
+
+impl Kind {
+    fn may_end_in_tls(self) -> bool {
+        matches!(self, Kind::Tls | Kind::Client(_) | Kind::Server(_))
+    }
 }
 
 struct Direction {
@@ -232,7 +242,7 @@ impl Engine {
         let waiting: Vec<Pair> = self
             .directions
             .iter()
-            .filter(|(_, d)| d.kind == Kind::Tls)
+            .filter(|(_, d)| d.kind.may_end_in_tls())
             .map(|(k, _)| *k)
             .collect();
         for (from, to) in waiting {
@@ -266,7 +276,7 @@ impl Engine {
         if self
             .directions
             .get(&(from, to))
-            .is_some_and(|d| d.kind == Kind::Tls)
+            .is_some_and(|d| d.kind.may_end_in_tls())
         {
             self.inspect(from, to, true, ts, out);
         }
@@ -333,7 +343,7 @@ impl Engine {
         }
         if !self.directions.contains_key(&(from, to)) {
             // Sans SYN observé, on ne suit que les flux qui commencent par un début reconnaissable.
-            if detect(payload) == Kind::Unknown {
+            if detect(payload, from, to) == Kind::Unknown {
                 return;
             }
             self.trim();
@@ -353,7 +363,7 @@ impl Engine {
         direction.push(seq, payload);
         self.buffered += payload.len();
         if direction.kind == Kind::Unknown {
-            direction.kind = detect(&direction.data);
+            direction.kind = detect(&direction.data, from, to);
             // Des octets suffisants et aucun protocole reconnu : ce flux ne nous intéresse pas.
             if direction.kind == Kind::Unknown && direction.data.len() >= 64 {
                 direction.done();
@@ -377,6 +387,7 @@ impl Engine {
             return;
         };
         let conn = self.connections.entry(pair(from, to)).or_default();
+        let mut sent_in_clear = false;
         match direction.kind {
             Kind::Tls => match tls::parse_records(&direction.data, last_chance) {
                 Some(tls::Hello::Client(hello)) => {
@@ -412,6 +423,44 @@ impl Engine {
                     direction.done();
                 }
             }
+            Kind::Client(app) => match plain::client(app, &direction.data) {
+                plain::Client::Clear => {
+                    out.push(clear(app.protocol(), from, to, None, ts));
+                    direction.done();
+                    sent_in_clear = true;
+                }
+                plain::Client::Upgrade(records) => match tls::parse_records(records, last_chance) {
+                    Some(tls::Hello::Client(hello)) => {
+                        conn.client = Some(from);
+                        conn.hello = Some(hello);
+                        direction.done();
+                    }
+                    _ if last_chance => direction.done(),
+                    _ => {}
+                },
+                plain::Client::Wait if last_chance => direction.done(),
+                plain::Client::Wait => {}
+            },
+            Kind::Server(app) => {
+                let reply = plain::server_tls(app, &direction.data)
+                    .and_then(|records| tls::parse_records(records, last_chance));
+                match reply {
+                    Some(tls::Hello::Server(server)) => {
+                        out.push(tls_observation(
+                            app.protocol(),
+                            to,
+                            from,
+                            conn.hello.as_ref(),
+                            &server,
+                            ts,
+                        ));
+                        conn.hello = None;
+                        direction.done();
+                    }
+                    _ if last_chance => direction.done(),
+                    _ => {}
+                }
+            }
             Kind::Http => match http::host(&direction.data) {
                 Some(host) => {
                     out.push(clear(Protocol::Http, from, to, host, ts));
@@ -421,6 +470,11 @@ impl Engine {
                 None => {}
             },
             Kind::Unknown | Kind::Done => {}
+        }
+        if sent_in_clear {
+            if let Some(reply) = self.directions.get_mut(&(to, from)) {
+                reply.done();
+            }
         }
     }
 
@@ -528,13 +582,21 @@ impl Engine {
     }
 }
 
-fn detect(data: &[u8]) -> Kind {
+fn detect(data: &[u8], from: SocketAddr, to: SocketAddr) -> Kind {
     if tls::looks_like_tls(data) {
         Kind::Tls
     } else if ssh::looks_like_ssh(data) {
         Kind::Ssh
     } else if http::looks_like_http(data) {
         Kind::Http
+    } else if let Some(app) =
+        plain::App::for_port(to.port()).filter(|&a| plain::starts_as_client(a, data))
+    {
+        Kind::Client(app)
+    } else if let Some(app) =
+        plain::App::for_port(from.port()).filter(|&a| plain::starts_as_server(a, data))
+    {
+        Kind::Server(app)
     } else {
         Kind::Unknown
     }
@@ -695,6 +757,89 @@ mod tests {
         let out = run(&packets);
         assert_eq!(out.len(), 1, "{out:?}");
         out.into_iter().next().unwrap()
+    }
+
+    fn exchange(client: &str, server: &str, turns: &[(bool, &[u8])]) -> Vec<Observation> {
+        let mut net = Net::new(client, server);
+        let mut packets = vec![net.syn(), net.syn_ack()];
+        for (from_client, bytes) in turns {
+            packets.push(if *from_client {
+                net.client(bytes)
+            } else {
+                net.server(bytes)
+            });
+        }
+        run(&packets)
+    }
+
+    #[test]
+    fn starttls_is_followed_into_the_handshake() {
+        let ch = tls::build::record(&tls::build::client_hello("mail.lab", &[4588, 29]));
+        let sh = tls::build::record(&tls::build::server_hello(0x0304, 0x1301, Some(4588)));
+        let out = exchange(
+            C,
+            "10.0.0.2:25",
+            &[
+                (false, b"220 mail.lab ESMTP\r\n"),
+                (true, b"EHLO poste\r\n"),
+                (false, b"250-mail.lab\r\n250 STARTTLS\r\n"),
+                (true, b"STARTTLS\r\n"),
+                (false, b"220 ready\r\n"),
+                (true, &ch),
+                (false, &sh),
+            ],
+        );
+        assert_eq!(out.len(), 1, "{out:?}");
+        let o = &out[0];
+        assert_eq!((o.protocol, o.verdict), (Protocol::Smtp, Verdict::Hybrid));
+        assert_eq!(o.name.as_deref(), Some("mail.lab"));
+        assert_eq!(o.server.port(), 25);
+    }
+
+    #[test]
+    fn passwords_in_clear_are_reported_once_and_never_kept() {
+        for (port, protocol, banner, command) in [
+            (
+                21,
+                Protocol::Ftp,
+                &b"220 ftp\r\n"[..],
+                &b"USER alice\r\n"[..],
+            ),
+            (110, Protocol::Pop3, b"+OK pop\r\n", b"USER alice\r\n"),
+            (
+                143,
+                Protocol::Imap,
+                b"* OK imap\r\n",
+                b"a1 LOGIN alice secret\r\n",
+            ),
+            (587, Protocol::Smtp, b"220 smtp\r\n", b"EHLO x\r\n"),
+        ] {
+            let server = format!("10.0.0.2:{port}");
+            let mail: &[u8] = b"MAIL FROM:<alice@lab>\r\n";
+            let out = exchange(
+                C,
+                &server,
+                &[(false, banner), (true, command), (true, mail), (true, mail)],
+            );
+            assert_eq!(out.len(), 1, "{protocol:?} {out:?}");
+            assert_eq!(
+                (out[0].protocol, out[0].verdict),
+                (protocol, Verdict::Clear)
+            );
+            let written = serde_json::to_string(&out[0]).expect("json");
+            assert!(
+                !written.contains("alice") && !written.contains("secret"),
+                "{written}"
+            );
+        }
+        let bind = plain::build::simple_bind("secret");
+        let out = exchange(C, "10.0.0.2:389", &[(true, &bind)]);
+        assert_eq!(
+            (out[0].protocol, out[0].verdict),
+            (Protocol::Ldap, Verdict::Clear)
+        );
+        let out = exchange(C, "10.0.0.2:23", &[(true, b"\xff\xfb\x18")]);
+        assert_eq!(out[0].protocol, Protocol::Telnet);
     }
 
     #[test]

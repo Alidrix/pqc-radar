@@ -19,5 +19,18 @@ run "SSH hybride"        sh -c "$SSH -p $([ -n "$S" ] && echo 2201 || echo 22) l
 run "SSH classique"      sh -c "$SSH -p $([ -n "$S" ] && echo 2202 || echo 22) lab@${S:-ssh-classique} true 2>&1 | grep -q denied"
 run "DNS en clair"       dig +short +tries=2 "@${S:-dns}" paie.exemple.lab
 run "HTTP en clair"      curl -sf -H "Host: imprimante.lab" "http://${S:-web}:80/"
+# Messagerie, FTP, annuaire, Telnet. Depuis un autre PC, les ports publiés sont plus hauts.
+M="${S:-mail}"
+p() { [ -n "$S" ] && echo "$2" || echo "$1"; }
+SMTP=$(p 25 2525); IMAP=$(p 143 1143); POP=$(p 110 1110); FTP=$(p 21 2121); LDAP=$(p 389 1389); TELNET=$(p 23 2323)
+run "SMTP STARTTLS"      $TLS "$M:$SMTP" -starttls smtp -servername smtp.lab
+run "IMAP STARTTLS"      $TLS "$M:$IMAP" -starttls imap -servername imap.lab
+run "LDAP StartTLS"      $TLS "$M:$LDAP" -starttls ldap -servername annuaire.lab
+# En clair : le serveur refuse le mot de passe, il est pourtant déjà passé sur le réseau.
+run "IMAP en clair"      sh -c "curl -s -m 5 --user lab:secret imap://$M:$IMAP/; true"
+run "POP3 en clair"      sh -c "curl -s -m 5 --user lab:secret pop3://$M:$POP/; true"
+run "FTP en clair"       sh -c "curl -s -m 5 --user lab:secret ftp://$M:$FTP/; true"
+run "LDAP en clair"      python3 -c "import socket; s=socket.create_connection(('$M', $LDAP), 5); s.sendall(bytes.fromhex('3015020101601002010304036c61628006736563726574')); s.recv(100)"
+run "Telnet en clair"    python3 -c "import socket; s=socket.create_connection(('$M', $TELNET), 5); s.recv(100); s.sendall(b'\xff\xfc\x18lab\r\n')"
 run "QUIC hybride"       quic_lab client "${S:-quic}:4443" quic.lab
 run "QUIC classique"     python3 /lab/quic_classic.py "${S:-quic}" 4443 quic-ancien.lab

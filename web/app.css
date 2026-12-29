@@ -61,7 +61,7 @@ main { display: grid; grid-template-columns: minmax(230px, 19%) 1fr minmax(280px
 #feed { flex: 1; font-size: 12px; }
 #todo button { width: 100%; text-align: left; text-transform: none; letter-spacing: 0; font-size: 13px; border-width: 0 0 0 3px; margin-bottom: 7px; display: block; }
 #todo button small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
-#feed li { display: grid; grid-template-columns: 58px 14px 42px 1fr; gap: 6px; align-items: center; padding: 2px 0; white-space: nowrap; }
+#feed li { display: grid; grid-template-columns: 58px 14px 52px 1fr; gap: 6px; align-items: center; padding: 2px 0; white-space: nowrap; }
 #feed li span:last-child { overflow: hidden; text-overflow: ellipsis; }
 #feed time, #feed .proto { color: var(--muted); font-variant-numeric: tabular-nums; }
 #feed li.regression { color: var(--clear); font-weight: 600; }

@@ -63,6 +63,13 @@ pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) ->
             Haute,
             "Chiffrer le DNS (DoT ou DoH) vers un résolveur de confiance : les noms consultés sont lisibles.",
         ),
+        (Verdict::Clear, Protocol::Smtp | Protocol::Imap | Protocol::Pop3, _) => (
+            Haute,
+            "Exiger STARTTLS ou passer au TLS implicite (ports 465, 993, 995) : identifiants et courriels lisibles.",
+        ),
+        (Verdict::Clear, Protocol::Ftp, _) => (Haute, "Remplacer par SFTP ou imposer FTPS (AUTH TLS) : mot de passe et fichiers lisibles."),
+        (Verdict::Clear, Protocol::Ldap, _) => (Haute, "Imposer LDAPS (636) ou StartTLS : mots de passe et annuaire lisibles."),
+        (Verdict::Clear, Protocol::Telnet, _) => (Haute, "Désactiver Telnet et utiliser SSH : la session entière est lisible."),
         (Verdict::Clear, ..) => (Haute, "Passer le service en HTTPS et rediriger HTTP : tout est lisible et modifiable."),
         (Verdict::Obsolete, Protocol::Ssh, _) => (Haute, "Retirer les échanges de clés SHA-1 de sshd_config."),
         (Verdict::Obsolete, ..) => (

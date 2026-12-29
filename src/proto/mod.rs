@@ -3,6 +3,7 @@
 
 pub mod dns;
 pub mod http;
+pub mod plain;
 pub mod quic;
 pub mod ssh;
 pub mod tls;

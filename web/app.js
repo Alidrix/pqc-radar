@@ -144,22 +144,32 @@ function makeBlip(service, key) {
   return group;
 }
 
+/** Place d'un service : le verdict donne l'anneau, son identité l'angle et la profondeur. */
+function position(s) {
+  const h = hash(keyOf(s));
+  const angle = ((h % 3600) / 3600) * 2 * Math.PI;
+  const [from, to] = (VERDICTS[s.verdict] ?? VERDICTS.inconnu).ring;
+  const radius = from + ((h >>> 12) % 1000) / 1000 * (to - from);
+  return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+}
+
+const apart = (a, b) => a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
+
 function drawRadar() {
   const seen = new Set();
-  const labelled = [];
   // Au plus 300 points : au-delà le radar devient illisible, la liste reste complète.
-  for (const s of services.slice(0, 300)) {
+  const shown = services.slice(0, 300);
+  const places = shown.map(position);
+  // Les points occupent d'abord leur place : une étiquette ne doit pas en recouvrir un autre.
+  const points = places.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]);
+  const labelled = [];
+  for (const [i, s] of shown.entries()) {
     const key = keyOf(s);
     seen.add(key);
     let group = blips.get(key);
     if (!group) blips.set(key, (group = makeBlip(s, key)));
     const v = VERDICTS[s.verdict] ?? VERDICTS.inconnu;
-    const h = hash(key);
-    const angle = ((h % 3600) / 3600) * 2 * Math.PI;
-    const [from, to] = v.ring;
-    const radius = from + ((h >>> 12) % 1000) / 1000 * (to - from);
-    const x = radius * Math.cos(angle);
-    const y = radius * Math.sin(angle);
+    const { x, y } = places[i];
     group.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     group.setAttribute("class", `blip ${v.cls}${filter && filter !== v.group ? " dim" : ""}${key === selected ? " selected" : ""}`);
     const size = Math.min(15, 7 + Math.log2(1 + s.count));
@@ -170,13 +180,15 @@ function drawRadar() {
     if (tip) tip.textContent = `${description}\n${hostPort(s)}${s.kex ? "\n" + s.kex : ""}`;
     // Étiquettes : les plus exposés d'abord, à droite ou à gauche du point selon la place.
     const text = /** @type {SVGTextElement} */ (group.querySelector("text"));
-    const name = title(s).length > 24 ? `${title(s).slice(0, 23)}…` : title(s);
+    // Sans nom, l'adresse seule ne distingue pas deux services d'une même machine.
+    const full = s.name || s.protocol === "dns" ? title(s) : `${s.protocol.toUpperCase()} ${s.server}`;
+    const name = full.length > 24 ? `${full.slice(0, 23)}…` : full;
     let side = 0;
     if (labelled.length < 14 && (!filter || filter === v.group)) {
       for (const way of x > 250 ? [-1, 1] : [1, -1]) {
         const a = x + way * 20;
         const box = [Math.min(a, a + way * name.length * 9.5), y - 14, Math.max(a, a + way * name.length * 9.5), y + 14];
-        if (labelled.every((o) => box[2] < o[0] || box[0] > o[2] || box[3] < o[1] || box[1] > o[3])) {
+        if (labelled.every((o) => apart(box, o)) && points.every((o, j) => j === i || apart(box, o))) {
           labelled.push(box);
           side = way;
           break;

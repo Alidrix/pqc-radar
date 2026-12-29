@@ -53,6 +53,12 @@ pub enum Protocol {
     Ssh,
     Dns,
     Http,
+    Smtp,
+    Imap,
+    Pop3,
+    Ftp,
+    Ldap,
+    Telnet,
 }
 
 impl Protocol {
@@ -63,6 +69,12 @@ impl Protocol {
             Protocol::Ssh => "SSH",
             Protocol::Dns => "DNS",
             Protocol::Http => "HTTP",
+            Protocol::Smtp => "SMTP",
+            Protocol::Imap => "IMAP",
+            Protocol::Pop3 => "POP3",
+            Protocol::Ftp => "FTP",
+            Protocol::Ldap => "LDAP",
+            Protocol::Telnet => "Telnet",
         }
     }
 }

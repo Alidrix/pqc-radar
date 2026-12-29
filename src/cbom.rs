@@ -66,11 +66,14 @@ pub fn cyclonedx(services: &[Service], now: u64) -> Value {
     let mut services: Vec<&Service> = services.iter().collect();
     services.sort_by(|a, b| (a.server, a.port, &a.name).cmp(&(b.server, b.port, &b.name)));
     for (i, s) in services.iter().enumerate() {
-        // DNS et HTTP en clair n'ont aucun actif cryptographique à déclarer.
+        // Ce qui passe en clair n'a aucun actif cryptographique à déclarer.
         let kind = match s.protocol {
             Protocol::Tls | Protocol::Quic => "tls",
             Protocol::Ssh => "ssh",
             Protocol::Dns | Protocol::Http => continue,
+            // Messagerie, FTP, annuaire : TLS seulement après un STARTTLS réussi.
+            _ if s.kex.is_some() => "tls",
+            _ => continue,
         };
         let mut refs = Vec::new();
         if let Some(kex) = &s.kex {
