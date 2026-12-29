@@ -513,7 +513,10 @@ async function refresh() {
     // Ce qui n'est pas montré est dit : liste coupée à 500, inventaire plein.
     const shown = state.summary.services > state.services.length ? ` (${state.services.length} affichés)` : "";
     const full = state.dropped ? ` · ⚠ inventaire plein, ${state.dropped.toLocaleString("fr-FR")} ignorée(s)` : "";
-    $("count").textContent = `${state.observations.toLocaleString("fr-FR")} observation(s) · ${state.summary.services} service(s)${shown}${full}`;
+    // En dessous de trois, ce peut être la seule conséquence d'un démarrage en cours de connexion.
+    const half = state.one_sided >= 3 ? ` · ⚠ ${state.one_sided.toLocaleString("fr-FR")} connexion(s) vue(s) d'un seul côté` : "";
+    $("count").textContent = `${state.observations.toLocaleString("fr-FR")} observation(s) · ${state.summary.services} service(s)${shown}${full}${half}`;
+    $("count").title = half && "Verdicts possiblement incomplets : vérifiez que le port miroir copie réception et émission, et que le capteur n'est pas à un point de traduction d'adresses (NAT).";
     drawSummary(state.summary);
     drawRadar();
     drawTodo();

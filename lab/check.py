@@ -57,6 +57,10 @@ print(f"{'OK   ' if ok else 'ÉCHEC'} nom demandé en clair visible")
 ok = len(services) == len(EXPECTED)
 failures += not ok
 print(f"{'OK   ' if ok else 'ÉCHEC'} {len(services)} services, {len(EXPECTED)} attendus")
+# Le capteur voit les deux sens sur le pont : la moindre demi-connexion trahirait un défaut.
+ok = state["one_sided"] == 0
+failures += not ok
+print(f"{'OK   ' if ok else 'ÉCHEC'} {state['one_sided']} connexion(s) vue(s) d'un seul côté, 0 attendue")
 if failures:
     for s in services:
         print("     ", s["protocol"], s["server"], s["port"], s["name"], s["version"], s["kex"], s["verdict"], s["blocker"], s["count"])

@@ -17,6 +17,9 @@ acceptez le certificat auto-signé. Les données sont **fictives**.
 
 Il faut Docker Engine et Compose v2.
 
+Tant que la demande de fusion n° 1 n'est pas acceptée, ajoutez
+`--branch claude/pqc-radar-v0.2` à la commande `git clone`.
+
 ```bash
 git clone https://github.com/Alidrix/pqc-radar && cd pqc-radar
 docker compose up -d --build                      # 10 conteneurs de test et le capteur
@@ -39,7 +42,7 @@ lab/e2e.sh
 ```
 
 Les serveurs de test sont volontairement faibles et publient des ports (4433 à 4436, 2201,
-2202, 4443/udp, 53535/udp, 2121, 2323, 2525, 1110, 1143, 1389) : **réseau local de confiance uniquement**, puis
+2202, 8880, 4443/udp, 53535/udp, 2121, 2323, 2525, 1110, 1143, 1389) : **réseau local de confiance uniquement**, puis
 `docker compose down -v`.
 
 ### Trafic depuis le PC Windows 11 (WSL)
@@ -132,6 +135,7 @@ Voir [integrations/local-llm](../integrations/local-llm/README.md).
 |---|---|
 | `Operation not permitted` à la capture | il manque `NET_RAW` (ou `sudo`) |
 | console vide | mauvaise interface, ou port miroir absent ; vérifier avec `sudo tcpdump -ni ens19 -c 5` |
+| « connexion(s) vue(s) d'un seul côté » | le port miroir ne copie qu'un sens (mettre réception **et** émission), routage asymétrique, ou capteur placé à un point de traduction d'adresses (NAT) |
 | `jeton requis` | ouvrir l'adresse complète avec `#<jeton>`, ou coller le jeton dans le formulaire |
 | le capteur distant échoue sur le certificat | le nom de la console n'est pas dans `--san` |
 | client refusé par le bouclier | client sans `X25519MLKEM768` (OpenSSL < 3.5) : le mettre à jour, ou `--allow-classic` |

@@ -75,6 +75,8 @@ pub struct Inventory {
     pub observations: u64,
     /// Observations ignorées parce que l'inventaire est plein.
     pub dropped: u64,
+    /// Connexions vues d'un seul côté depuis le démarrage (diagnostic de la capture, non conservé).
+    pub one_sided: u64,
     salt: hmac::Key,
 }
 
@@ -96,6 +98,7 @@ impl Default for Inventory {
             seq: 0,
             observations: 0,
             dropped: 0,
+            one_sided: 0,
             salt: hmac::Key::generate(hmac::HMAC_SHA256, &rng).expect("générateur aléatoire"),
         }
     }

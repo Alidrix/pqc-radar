@@ -189,6 +189,19 @@ fn line(o: &model::Observation) -> String {
     )
 }
 
+/// Avertit quand des connexions ne sont vues que d'un côté, à partir de `threshold` puis à chaque
+/// fois que leur nombre décuple.
+fn half_seen_warning(mut threshold: u64) -> impl FnMut(u64) {
+    let mut total = 0;
+    move |n| {
+        total += n;
+        if total >= threshold {
+            eprintln!("attention : {total} {}", capture::ONE_SIDED_HINT);
+            threshold = total.saturating_mul(10);
+        }
+    }
+}
+
 fn runtime() -> Result<tokio::runtime::Runtime> {
     Ok(tokio::runtime::Runtime::new()?)
 }
@@ -222,10 +235,13 @@ fn run(command: Command) -> Result<()> {
             };
             let start = move |found: Box<dyn FnMut(model::Observation)>| -> Result<()> {
                 if let Some(file) = &source.file {
-                    capture::analyze_file(file, found).map(drop)
+                    let stats = capture::analyze_file(file, found)?;
+                    let mut warn = half_seen_warning(1);
+                    warn(stats.one_sided);
+                    Ok(())
                 } else if let Some(iface) = &source.iface {
                     eprintln!("Écoute sur {iface}. Ctrl+C pour arrêter.");
-                    capture::open(iface)?.run(found)
+                    capture::open(iface)?.run(found, half_seen_warning(3))
                 } else {
                     bail!("indiquer --iface ou --file")
                 }
@@ -257,13 +273,14 @@ fn run(command: Command) -> Result<()> {
         }
         Command::Analyze { file, out, json } => {
             let mut inventory = Inventory::default();
-            let packets = capture::analyze_file(&file, |o| inventory.add(o))?;
+            let stats = capture::analyze_file(&file, |o| inventory.add(o))?;
+            let packets = stats.packets;
             let services = inventory.services();
             let summary = assess::summary(&services);
             if json {
                 out!(
                     "{}",
-                    serde_json::json!({ "packets": packets, "summary": summary, "services": services.iter().map(|s| {
+                    serde_json::json!({ "packets": packets, "one_sided": stats.one_sided, "summary": summary, "services": services.iter().map(|s| {
                     let mut v = serde_json::to_value(s).unwrap_or_default();
                     v.as_object_mut().map(|o| o.remove("recent"));
                     v
@@ -275,6 +292,13 @@ fn run(command: Command) -> Result<()> {
                     summary.services,
                     summary.index.map_or("—".into(), |i| format!("{i}/100"))
                 );
+                if stats.one_sided > 0 {
+                    out!(
+                        "attention : {} {}",
+                        stats.one_sided,
+                        capture::ONE_SIDED_HINT
+                    );
+                }
                 for s in &services {
                     let a = assess::advise(s.protocol, s.verdict, s.blocker);
                     out!(
@@ -500,8 +524,9 @@ fn run_console(
             }
         });
     } else if let Some(file) = source.file.clone() {
-        let n = capture::analyze_file(&file, |o| app.inventory().add(o))?;
-        *app.source() = format!("fichier ({n} paquets)");
+        let stats = capture::analyze_file(&file, |o| app.inventory().add(o))?;
+        app.inventory().one_sided = stats.one_sided;
+        *app.source() = format!("fichier ({} paquets)", stats.packets);
     } else if let Some(iface) = source.iface.clone() {
         let live = capture::open(&iface)?;
         let app = app.clone();
@@ -509,7 +534,13 @@ fn run_console(
         *app.source() = format!("écoute {iface}");
         std::thread::spawn(move || {
             let sink = app.clone();
-            if let Err(e) = live.run(move |o| sink.inventory().add(o)) {
+            let counters = app.clone();
+            let mut warn = half_seen_warning(3);
+            let half_seen = move |n| {
+                counters.inventory().one_sided += n;
+                warn(n);
+            };
+            if let Err(e) = live.run(move |o| sink.inventory().add(o), half_seen) {
                 // Une console qui n'écoute plus paraîtrait saine : on s'arrête, pour être relancé.
                 eprintln!("capture arrêtée : {e:#}");
                 let _ = app.inventory().save(&state_file);

@@ -172,14 +172,25 @@ fn resolution(e: &Endian, mut options: &[u8]) -> u64 {
     1_000_000
 }
 
+/// Ce que la lecture a rencontré, en plus des observations.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Stats {
+    pub packets: u64,
+    /// Connexions dont un seul sens a été vu.
+    pub one_sided: u64,
+}
+
+/// À dire à qui lit les résultats quand des connexions ne sont vues que d'un côté.
+pub const ONE_SIDED_HINT: &str = "connexion(s) vue(s) dans un seul sens, verdicts possiblement incomplets : vérifiez que le port miroir copie réception et émission, et que le capteur n'est pas à un point de traduction d'adresses (NAT)";
+
 /// Analyse un fichier de capture complet.
-pub fn analyze_file(path: &Path, mut found: impl FnMut(Observation)) -> Result<u64> {
+pub fn analyze_file(path: &Path, mut found: impl FnMut(Observation)) -> Result<Stats> {
     let file =
         std::fs::File::open(path).with_context(|| format!("ouverture de {}", path.display()))?;
     analyze(file, &mut found)
 }
 
-pub fn analyze(input: impl Read, found: &mut impl FnMut(Observation)) -> Result<u64> {
+pub fn analyze(input: impl Read, found: &mut impl FnMut(Observation)) -> Result<Stats> {
     let mut engine = Engine::default();
     let mut last = 0;
     read_packets(input, |link, ts, data| {
@@ -190,7 +201,10 @@ pub fn analyze(input: impl Read, found: &mut impl FnMut(Observation)) -> Result<
             .for_each(&mut *found);
     })?;
     engine.finish(last).into_iter().for_each(found);
-    Ok(engine.packets)
+    Ok(Stats {
+        packets: engine.packets,
+        one_sided: engine.one_sided,
+    })
 }
 
 /// Interface ouverte, prête à être écoutée. L'ouvrir à part fait échouer tout de suite un nom
@@ -224,10 +238,20 @@ pub fn open(interface: &str) -> Result<Live> {
 
 #[cfg(feature = "live")]
 impl Live {
-    /// Écoute jusqu'à une erreur.
-    pub fn run(mut self, mut found: impl FnMut(Observation)) -> Result<()> {
+    /// Écoute jusqu'à une erreur. `half_seen` reçoit le nombre de nouvelles connexions vues d'un
+    /// seul côté.
+    pub fn run(
+        mut self,
+        mut found: impl FnMut(Observation),
+        mut half_seen: impl FnMut(u64),
+    ) -> Result<()> {
         let mut engine = Engine::default();
+        let mut reported = 0;
         loop {
+            if engine.one_sided > reported {
+                half_seen(engine.one_sided - reported);
+                reported = engine.one_sided;
+            }
             match self.capture.next_packet() {
                 Ok(p) => {
                     let ts = p.header.ts.tv_sec.max(0) as u64;
@@ -253,7 +277,7 @@ pub fn open(_interface: &str) -> Result<Live> {
 
 #[cfg(not(feature = "live"))]
 impl Live {
-    pub fn run(self, _found: impl FnMut(Observation)) -> Result<()> {
+    pub fn run(self, _found: impl FnMut(Observation), _half_seen: impl FnMut(u64)) -> Result<()> {
         Ok(())
     }
 }

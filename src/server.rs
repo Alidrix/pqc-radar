@@ -99,13 +99,14 @@ struct After {
 }
 
 async fn state(State(app): State<Shared>, Query(q): Query<After>) -> Response {
-    let (services, events, observations, dropped) = {
+    let (services, events, observations, dropped, one_sided) = {
         let inv = app.inventory();
         (
             inv.services(),
             inv.events_after(q.after),
             inv.observations,
             inv.dropped,
+            inv.one_sided,
         )
     };
     let total = summary(&services);
@@ -134,6 +135,7 @@ async fn state(State(app): State<Shared>, Query(q): Query<After>) -> Response {
         "now": now(),
         "observations": observations,
         "dropped": dropped,
+        "one_sided": one_sided,
         "summary": total,
         "services": listed,
         "events": events,

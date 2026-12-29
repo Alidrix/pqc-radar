@@ -143,9 +143,12 @@ pub fn call(ctx: &Context_, name: &str, args: &Value) -> Result<Value> {
         "analyze_pcap" => {
             let path = inside(&ctx.data_dir, text(args, "path")?)?;
             let mut inventory = Inventory::default();
-            let packets = capture::analyze_file(&path, |o| inventory.add(o))?;
+            let stats = capture::analyze_file(&path, |o| inventory.add(o))?;
             let mut out = inventory_json(&inventory.services());
-            out["packets"] = json!(packets);
+            out["packets"] = json!(stats.packets);
+            if stats.one_sided > 0 {
+                out["warning"] = json!(format!("{} {}", stats.one_sided, capture::ONE_SIDED_HINT));
+            }
             out
         }
         "audit_config" => {

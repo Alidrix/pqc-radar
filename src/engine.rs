@@ -142,6 +142,15 @@ struct Connection {
     client: Option<SocketAddr>,
     hello: Option<tls::ClientHello>,
     ssh: Vec<(SocketAddr, ssh::KexInit)>,
+    /// Au moins un paquet du serveur a été vu.
+    answered: bool,
+}
+
+impl Connection {
+    /// Le client a parlé, et rien n'est jamais venu du serveur.
+    fn unanswered(&self) -> bool {
+        !self.answered && (self.hello.is_some() || self.ssh.len() == 1)
+    }
 }
 
 #[derive(Default)]
@@ -191,6 +200,9 @@ pub struct Engine {
     /// Octets ajoutés aux tampons depuis le dernier recomptage (majorant de la mémoire utilisée).
     buffered: usize,
     pub packets: u64,
+    /// Connexions dont un seul sens a été vu : port miroir incomplet, capteur placé à un point de
+    /// traduction d'adresses, ou écoute commencée en cours de route.
+    pub one_sided: u64,
 }
 
 impl Engine {
@@ -215,6 +227,9 @@ impl Engine {
             Some(TransportSlice::Tcp(tcp)) => {
                 let from = SocketAddr::new(src, tcp.source_port());
                 let to = SocketAddr::new(dst, tcp.destination_port());
+                if let Some(c) = self.connections.get_mut(&pair(from, to)) {
+                    c.answered |= c.client != Some(from);
+                }
                 if tcp.syn() {
                     self.open(from, to, tcp.ack(), tcp.sequence_number().wrapping_add(1));
                     return out;
@@ -248,6 +263,7 @@ impl Engine {
         for (from, to) in waiting {
             self.inspect(from, to, true, ts, &mut out);
         }
+        self.one_sided += self.connections.values().filter(|c| c.unanswered()).count() as u64;
         self.directions.clear();
         self.connections.clear();
         self.quic.clear();
@@ -262,7 +278,9 @@ impl Engine {
         if !is_reply {
             self.connections.remove(&pair(from, to));
         }
-        self.connections.entry(pair(from, to)).or_default().client = Some(client);
+        let connection = self.connections.entry(pair(from, to)).or_default();
+        connection.client = Some(client);
+        connection.answered |= is_reply;
     }
 
     fn close(
@@ -284,8 +302,13 @@ impl Engine {
         if reset {
             self.directions.remove(&(to, from));
         }
-        if reset || !self.directions.contains_key(&(to, from)) {
-            self.connections.remove(&pair(from, to));
+        if (reset || !self.directions.contains_key(&(to, from)))
+            && self
+                .connections
+                .remove(&pair(from, to))
+                .is_some_and(|c| c.unanswered())
+        {
+            self.one_sided += 1;
         }
     }
 
@@ -396,6 +419,8 @@ impl Engine {
                     direction.done();
                 }
                 Some(tls::Hello::Server(server)) => {
+                    // Une réponse sans la demande : l'autre sens n'est pas visible.
+                    self.one_sided += u64::from(conn.hello.is_none());
                     out.push(tls_observation(
                         Protocol::Tls,
                         to,
@@ -446,6 +471,7 @@ impl Engine {
                     .and_then(|records| tls::parse_records(records, last_chance));
                 match reply {
                     Some(tls::Hello::Server(server)) => {
+                        self.one_sided += u64::from(conn.hello.is_none());
                         out.push(tls_observation(
                             app.protocol(),
                             to,
@@ -981,6 +1007,31 @@ mod tests {
             assert_eq!(out[0].blocker, Some(Blocker::Serveur));
             assert_eq!(out[0].name.as_deref(), Some("OpenSSH_8.9p1"));
         }
+    }
+
+    #[test]
+    fn connections_seen_from_one_side_are_counted() {
+        let ch = tls::build::record(&tls::build::client_hello("lab.local", &[4588, 29]));
+        let sh = tls::build::record(&tls::build::server_hello(0x0304, 0x1301, Some(4588)));
+        let count = |packets: &[Vec<u8>]| {
+            let mut engine = Engine::default();
+            for p in packets {
+                engine.packet(Link::ETHERNET, p, 1);
+            }
+            engine.finish(1);
+            engine.one_sided
+        };
+        let mut net = Net::new(C, S);
+        let both = [net.syn(), net.syn_ack(), net.client(&ch), net.server(&sh)];
+        assert_eq!(count(&both), 0);
+        // Port miroir qui ne copie qu'un sens : la demande seule, puis la réponse seule.
+        assert_eq!(count(&[both[0].clone(), both[2].clone()]), 1);
+        assert_eq!(count(&[both[1].clone(), both[3].clone()]), 1);
+        // Serveur qui refuse sans envoyer de ServerHello : les deux sens sont pourtant visibles.
+        assert_eq!(
+            count(&[both[0].clone(), both[1].clone(), both[2].clone()]),
+            0
+        );
     }
 
     #[test]
