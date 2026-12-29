@@ -7,7 +7,7 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 
 | Essai | Contenu | Où |
 |---|---|---|
-| Tests unitaires et d'API | 57 + 8 + 1 : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
+| Tests unitaires et d'API | 64 + 8 + 1 : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
 | Essai réel du programme (`tests/smoke.sh`) | la console démarre, refuse sans jeton, rend rapports et CBOM, se sonde en hybride ; analyse d'une capture ; audit | CI : Linux, **Windows** |
 | Serveur MCP avec le client officiel | initialisation, 6 outils, appels, refus d'un fichier hors dossier et d'une cible interdite | CI : Linux, Windows |
 | Console dans un navigateur (`tests/ui/hud.js`) | 27 contrôles : jeton, radar, détail, filtres, exports, clavier, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
@@ -22,6 +22,7 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 | CBOM contre le schéma officiel CycloneDX 1.6 | conforme |
 | Ubuntu Server 22.04 (conteneur) | compilation, tests et essai réel réussis |
 | Service systemd (dans un conteneur 22.04 privilégié) | actif sous un compte éphémère, fichiers en 0600/0700, capture avec `NET_RAW` seul |
+| Capture volontairement bloquée pendant l'écoute | les paquets perdus par le noyau sont **signalés** |
 | Interface réseau retirée pendant l'écoute | le programme s'arrête avec un message, pour être relancé |
 | Connexions muettes vers la console | fermées (10 s pour la poignée de main, 20 s pour les en-têtes) |
 | Bouclier devant un modèle local | OpenSSL 3.5 négocie `X25519MLKEM768` ; OpenSSL 3.0 refusé ; 401 sans jeton ; 403 sur `/api/pull` |
@@ -36,7 +37,7 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 
 100 000 connexions TLS, un million de paquets traités en mémoire sur un seul cœur : 3,1 à
 3,5 millions de paquets par seconde (22 à 25 Gbit/s). **Ce chiffre ne dit pas ce qu'une carte
-réseau livrera** : la perte de paquets sur une vraie capture n'a pas été mesurée.
+réseau livrera** : la perte de paquets sur une vraie capture n'a pas été mesurée (le programme la signale).
 
 ## Trafic forgé
 
@@ -44,6 +45,23 @@ réseau livrera** : la perte de paquets sur une vraie capture n'a pas été mesu
 pour coûter cher. La relecture du 29/12 en avait trouvé un grave : 64 Ko d'enregistrements TLS
 minuscules occupaient un cœur une seconde. Depuis la correction, le pire cas mesuré dépasse
 9 Mo/s par cœur (TLS en segments de 128 octets), et le texte avant STARTTLS est borné à 8 Ko.
+
+## Relecture du code
+
+Une relecture complète du 29/12, par l'auteur du code (ce n'est **pas** un audit externe), a
+corrigé, chaque fois avec un test quand c'est testable :
+
+| Défaut | Effet avant correction |
+|---|---|
+| lecture TLS en temps quadratique | un flux forgé ralentissait le capteur |
+| reprise de session TLS 1.2, nouveau `ClientHello` | connexions mal lues |
+| groupes et suites absents des tables | verdicts « inconnu » ou trop favorables |
+| responsable désigné en SSH | « serveur » alors que l'ordre du client était en cause |
+| échange de clés, version et suite d'un service | pouvaient venir de connexions différentes |
+| sonde SSH | un nom d'algorithme inconnu passait devant un algorithme connu |
+| bouclier `--inference-only` | `DELETE` sur un chemin autorisé était relayé |
+| audit | Apache `-all +TLSv1.2`, `curves` de HAProxy, `MaxProtocol`, nginx sur une ligne : non signalés |
+| rapports | une phrase fausse quand tout est protégé ; une preuve NIS 2 annoncée sans sonde faite |
 
 ## Pas essayé
 
