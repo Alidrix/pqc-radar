@@ -27,9 +27,10 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 | Connexions muettes vers la console | fermées (10 s pour la poignée de main, 20 s pour les en-têtes) |
 | Bouclier devant un modèle local | OpenSSL 3.5 négocie `X25519MLKEM768` ; OpenSSL 3.0 refusé ; 401 sans jeton ; 403 sur `/api/pull` |
 | LLM local (Qwen3 1,7 Md, sans GPU) | llama.cpp : le bon outil appelé, 4 à 15 s ; Ollama : le bon outil, 20 à 50 s, bouclier devant vérifié |
-| Plugin Claude Code | installé depuis le dépôt : compétence et serveur MCP détectés ; appel depuis Claude Code non essayé |
+| Plugin Claude Code | installé depuis le dépôt dans une configuration neuve : compétence listée, serveur MCP « Connected » ; appel depuis une conversation non essayé |
 | Capteur distant vers la console | observations reçues, certificat auto-signé approuvé par `--ca` |
 | Tests aléatoires des analyseurs, un million de cas | aucun plantage |
+| Fuzzing guidé (libFuzzer, AddressSanitizer), 3 cibles, 8 min chacune | 11,4 millions d'exécutions : aucun plantage, blocage ni dépassement mémoire |
 | `cargo audit` | aucune alerte |
 
 ## VPN
@@ -89,7 +90,7 @@ corrigé, chaque fois avec un test quand c'est testable :
 - Aucun **port miroir** physique, aucun réseau d'entreprise.
 - Aucun **boîtier VPN du commerce** (Fortinet, Palo Alto, Cisco…), aucun client mobile.
 - Capture en direct sous **Windows** (Npcap) et WSL2.
-- Aucun **audit de sécurité externe**, pas de fuzzing de longue durée.
+- Aucun **audit de sécurité externe**, pas de fuzzing de longue durée (des heures ou des jours).
 - Aucun utilisateur réel : les besoins viennent de [l'étude de marché](etude-de-marche.md), pas
   d'entretiens.
 
@@ -100,4 +101,7 @@ cargo test                                  # unitaires et API (libpcap-dev requ
 cargo build --release && tests/smoke.sh target/release/pqc-radar
 lab/e2e.sh                                  # Docker Engine et Compose v2
 PROPTEST_CASES=1000000 cargo test --release --lib -- proto:: random
+# Fuzzing : cargo install cargo-fuzz, puis une cible parmi moteur, fichier, analyseurs.
+cargo +nightly fuzz run fichier fuzz/corpus/fichier tests/fixtures -- -max_total_time=480
+# Si le compilateur nocturne du jour refuse une dépendance : RUSTC_BOOTSTRAP=1 cargo fuzz run …
 ```

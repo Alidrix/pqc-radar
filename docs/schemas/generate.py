@@ -234,7 +234,7 @@ for i, (pic, title, detail) in enumerate([
     ("linux", "SSH", "listes KEXINIT, algorithme retenu"),
     ("file", "HTTP en clair", "en-tête Host seulement"),
     ("shield", "QUIC", "messages TLS des trames CRYPTO"),
-    ("server", "STARTTLS et préambules", "messagerie, LDAP, bases de données, RDP"),
+    ("server", "STARTTLS et préambules", "messagerie, LDAP, bases, RDP"),
     ("shield", "VPN : IKE et WireGuard", "méthode retenue, ML-KEM ou non")]):
     d.row(590, 150 + i * 82, 280, 70, GREEN, pic, title, detail)
 # TCP alimente DNS, TLS, SSH et HTTP ; UDP alimente DNS (port 53) et QUIC.

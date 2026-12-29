@@ -1,0 +1,39 @@
+[package]
+name = "pqc-radar-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+etherparse = "0.16"
+pqc-radar = { path = "..", default-features = false }
+
+[workspace]
+
+[profile.release]
+debug = 1
+overflow-checks = true
+debug-assertions = true
+
+[[bin]]
+name = "moteur"
+path = "fuzz_targets/moteur.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "fichier"
+path = "fuzz_targets/fichier.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "analyseurs"
+path = "fuzz_targets/analyseurs.rs"
+test = false
+doc = false
