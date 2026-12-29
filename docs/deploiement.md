@@ -99,6 +99,10 @@ VPN ne sont pas joués depuis un autre PC : leurs ports ne sont pas publiés.
    sudo cat /var/lib/pqc-radar/console.token
    ```
 
+   **Sans compiler** : prendre l'artefact `pqc-radar-linux-x86_64` de la dernière exécution
+   réussie (onglet **Actions**), construit sur Ubuntu 22.04, puis
+   `sudo apt install libpcap0.8 && sudo install -m 755 pqc-radar /usr/local/bin/`.
+
 5. Limiter le port 8443 au réseau d'administration (`ufw allow from 10.99.0.0/24 to any port 8443`).
 
 ### Capteur distant (autre site)

@@ -37,14 +37,28 @@ jobs:
           sleep 3
           NODE_PATH=/tmp/pw/node_modules node tests/ui/hud.js https://127.0.0.1:8443 /tmp/demo/console.token /tmp/captures
       - uses: actions/upload-artifact@v7
-        with:
-          name: pqc-radar-linux-x86_64
-          path: target/release/pqc-radar
-      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: captures-console
           path: /tmp/captures
+
+  # Le binaire distribué est construit sur Ubuntu 22.04 : un binaire construit sur une version
+  # plus récente exige sa glibc et n'y démarre pas.
+  binaire-linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl build-essential cmake libpcap-dev
+      - uses: actions/checkout@v6
+      - run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo build --release --locked
+      - run: tests/smoke.sh target/release/pqc-radar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pqc-radar-linux-x86_64
+          path: target/release/pqc-radar
 
   windows:
     runs-on: windows-latest
