@@ -31,6 +31,7 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 | Capteur distant vers la console | observations reçues, certificat auto-signé approuvé par `--ca` |
 | Tests aléatoires des analyseurs, un million de cas | aucun plantage |
 | Fuzzing guidé (libFuzzer, AddressSanitizer), 3 cibles, 8 min chacune | 11,4 millions d'exécutions : aucun plantage, blocage ni dépassement mémoire |
+| Binaire Linux publié par la CI (construit sur Ubuntu 22.04) | démarre sur des Ubuntu 22.04 et 26.04 vierges, avec `libpcap` |
 | `cargo audit` | aucune alerte |
 
 ## VPN
