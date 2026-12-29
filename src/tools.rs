@@ -93,6 +93,27 @@ fn inventory_json(services: &[Service]) -> Value {
     json!({ "summary": summary(services), "services": listed, "truncated": services.len() > 100, "warning": WARNING })
 }
 
+fn describe(p: &probe::Probe) -> String {
+    let o = &p.observation;
+    let mut text = format!(
+        "Échange de clés {} : {}.",
+        o.kex.as_deref().unwrap_or("non déterminé"),
+        o.verdict.label()
+    );
+    if let Some(c) = &p.certificate {
+        text += &format!(
+            " Certificat : signature {}, clé {}, {}. La sonde ne dit PAS si ce certificat est valide ou de confiance : ne pas l'affirmer.",
+            c.signature,
+            c.public_key,
+            if c.quantum_safe { "post-quantique" } else { "non post-quantique" }
+        );
+        if c.expired {
+            text += " Certificat expiré.";
+        }
+    }
+    format!("{text} Action : {}", p.advice.action)
+}
+
 pub fn call(ctx: &Context_, name: &str, args: &Value) -> Result<Value> {
     Ok(match name {
         "explain_algorithm" => {
@@ -116,7 +137,8 @@ pub fn call(ctx: &Context_, name: &str, args: &Value) -> Result<Value> {
             } else {
                 probe::tls(&host, port, &ctx.allow)?
             };
-            json!({ "result": result, "warning": WARNING })
+            // Une phrase toute faite évite qu'un petit modèle n'invente ce qui n'a pas été mesuré.
+            json!({ "summary": describe(&result), "result": result, "warning": WARNING })
         }
         "analyze_pcap" => {
             let path = inside(&ctx.data_dir, text(args, "path")?)?;
