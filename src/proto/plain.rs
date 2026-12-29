@@ -1,5 +1,5 @@
-//! Messagerie, transfert de fichiers, annuaire, Telnet : des protocoles qui commencent en clair et
-//! passent parfois en TLS en cours de route (STARTTLS), parfois jamais. Ils sont reconnus par le
+//! Messagerie, transfert de fichiers, annuaire, Telnet, PostgreSQL, RDP : des protocoles qui
+//! commencent en clair et passent parfois en TLS en cours de route (STARTTLS), parfois jamais. Ils sont reconnus par le
 //! port du serveur et par leur contenu. Aucun identifiant ni contenu n'est retenu : seulement
 //! « chiffré à partir d'ici » ou « envoyé en clair ».
 
@@ -14,6 +14,8 @@ pub enum App {
     Ftp,
     Ldap,
     Telnet,
+    Postgres,
+    Rdp,
 }
 
 impl App {
@@ -25,6 +27,8 @@ impl App {
             110 => Some(App::Pop3),
             143 => Some(App::Imap),
             389 => Some(App::Ldap),
+            3389 => Some(App::Rdp),
+            5432 => Some(App::Postgres),
             _ => None,
         }
     }
@@ -37,6 +41,8 @@ impl App {
             App::Ftp => Protocol::Ftp,
             App::Ldap => Protocol::Ldap,
             App::Telnet => Protocol::Telnet,
+            App::Postgres => Protocol::Postgres,
+            App::Rdp => Protocol::Rdp,
         }
     }
 }
@@ -73,6 +79,12 @@ pub fn starts_as_client(app: App, data: &[u8]) -> bool {
         }),
         App::Ldap => data.first() == Some(&0x30),
         App::Telnet => !data.is_empty(),
+        App::Postgres => {
+            data.starts_with(&SSL_REQUEST)
+                || data.starts_with(&GSS_REQUEST)
+                || startup_message(data)
+        }
+        App::Rdp => x224(data).is_some_and(|(kind, _, _)| kind == X224_REQUEST),
     }
 }
 
@@ -85,6 +97,8 @@ pub fn starts_as_server(app: App, data: &[u8]) -> bool {
         App::Ldap => data.first() == Some(&0x30),
         // Seul le sens client compte pour Telnet.
         App::Telnet => false,
+        App::Postgres => matches!(data.first(), Some(b'S' | b'N')),
+        App::Rdp => x224(data).is_some_and(|(kind, _, _)| kind == X224_CONFIRM),
     }
 }
 
@@ -93,6 +107,8 @@ pub fn client(app: App, data: &[u8]) -> Client<'_> {
         App::Ldap => ldap_client(data),
         App::Telnet if data.is_empty() => Client::Wait,
         App::Telnet => Client::Clear,
+        App::Postgres => postgres_client(data),
+        App::Rdp => rdp_client(data),
         _ => text_client(app, data),
     }
 }
@@ -115,7 +131,7 @@ fn text_client(app: App, data: &[u8]) -> Client<'_> {
                 is(0, "AUTH") && (is(1, "TLS") || is(1, "SSL")),
                 is(0, "USER"),
             ),
-            App::Ldap | App::Telnet => (false, false),
+            App::Ldap | App::Telnet | App::Postgres | App::Rdp => (false, false),
         };
         if upgrade {
             return Client::Upgrade(rest);
@@ -136,9 +152,83 @@ pub fn server_tls(app: App, data: &[u8]) -> Option<&[u8]> {
         }
         return rest.starts_with(&[0x16, 0x03]).then_some(rest);
     }
+    if app == App::Postgres {
+        // Un octet de réponse (« S » ou « N ») précède la poignée de main.
+        let at = data.iter().position(|&b| !matches!(b, b'S' | b'N'))?;
+        return (at > 0 && data[at..].starts_with(&[0x16, 0x03])).then(|| &data[at..]);
+    }
+    if app == App::Rdp {
+        let (_, _, rest) = x224(data)?;
+        return rest.starts_with(&[0x16, 0x03]).then_some(rest);
+    }
     // Après des lignes de texte : un enregistrement de poignée de main en début de « ligne ».
     let at = data.windows(3).position(|w| w == [b'\n', 0x16, 0x03])?;
     Some(&data[at + 1..])
+}
+
+const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
+const GSS_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x30];
+
+/// Message d'ouverture PostgreSQL, version 3 : il part en clair quand TLS n'est pas utilisé.
+fn startup_message(data: &[u8]) -> bool {
+    data.len() >= 8 && data[..2] == [0, 0] && data[4..6] == [0, 3]
+}
+
+fn postgres_client(data: &[u8]) -> Client<'_> {
+    let mut rest = data;
+    while let Some(after) = rest
+        .strip_prefix(&SSL_REQUEST)
+        .or_else(|| rest.strip_prefix(&GSS_REQUEST))
+    {
+        rest = after;
+    }
+    if rest.len() < data.len() && rest.first() == Some(&0x16) {
+        Client::Upgrade(rest)
+    } else if startup_message(rest) {
+        Client::Clear
+    } else {
+        Client::Wait
+    }
+}
+
+const X224_REQUEST: u8 = 0xe0;
+const X224_CONFIRM: u8 = 0xd0;
+
+/// Paquet TPKT portant une demande ou une réponse de connexion X.224 : son type, ses données
+/// après l'en-tête X.224, et les octets qui suivent le paquet.
+fn x224(data: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+    let mut r = Reader(data);
+    if r.u16()? != 0x0300 {
+        return None;
+    }
+    let length = usize::from(r.u16()?);
+    let mut body = Reader(r.take(length.checked_sub(4)?)?);
+    body.u8()?; // longueur X.224
+    let kind = body.u8()?;
+    body.take(5)?; // références, classe
+    Some((kind, body.0, r.0))
+}
+
+/// La demande RDP contient souvent le nom de l'utilisateur : elle est sautée, jamais retenue.
+fn rdp_client(data: &[u8]) -> Client<'_> {
+    match x224(data) {
+        Some((X224_REQUEST, _, rest)) if rest.first() == Some(&0x16) => Client::Upgrade(rest),
+        _ => Client::Wait,
+    }
+}
+
+/// Le serveur retient-il la sécurité RDP d'origine (RC4), sans TLS ?
+pub fn server_weak(app: App, data: &[u8]) -> bool {
+    if app != App::Rdp {
+        return false;
+    }
+    match x224(data) {
+        // Pas de réponse de négociation, ou protocole 0 choisi. Un échec (type 3) ne dit rien.
+        Some((X224_CONFIRM, answer, _)) => {
+            answer.is_empty() || (answer.len() >= 8 && answer[0] == 2 && answer[4..8] == [0; 4])
+        }
+        _ => false,
+    }
 }
 
 /// Un élément BER de l'étiquette attendue : son contenu et ce qui le suit. `None` s'il est incomplet.
@@ -293,12 +383,20 @@ mod tests {
     proptest! {
         #[test]
         fn arbitrary_bytes_never_panic(data in proptest::collection::vec(any::<u8>(), 0..600)) {
-            for app in [App::Smtp, App::Imap, App::Pop3, App::Ftp, App::Ldap, App::Telnet] {
+            for app in [App::Smtp, App::Imap, App::Pop3, App::Ftp, App::Ldap, App::Telnet, App::Postgres, App::Rdp] {
                 let _ = client(app, &data);
                 let _ = server_tls(app, &data);
                 let _ = starts_as_client(app, &data);
                 let _ = starts_as_server(app, &data);
+                let _ = server_weak(app, &data);
             }
+            // Derrière un en-tête TPKT crédible, les longueurs intérieures restent hostiles.
+            let mut tpkt = vec![3, 0];
+            tpkt.extend(((data.len() + 4) as u16).to_be_bytes());
+            tpkt.extend(&data);
+            let _ = client(App::Rdp, &tpkt);
+            let _ = server_weak(App::Rdp, &tpkt);
+            let _ = server_tls(App::Rdp, &tpkt);
         }
     }
 }

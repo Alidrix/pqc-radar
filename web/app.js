@@ -72,7 +72,7 @@ const blips = new Map();
 const keyOf = (s) => `${s.protocol}|${s.server}|${s.port}|${s.protocol === "dns" ? "" : s.name ?? ""}`;
 const hostPort = (s) => (s.server.includes(":") ? `[${s.server}]:${s.port}` : `${s.server}:${s.port}`);
 /** Nom court affiché d'un protocole. */
-const proto = (p) => ({ ike: "IPSEC", wireguard: "WG" })[p] ?? p.toUpperCase();
+const proto = (p) => ({ ike: "IPSEC", wireguard: "WG", postgres: "PGSQL" })[p] ?? p.toUpperCase();
 const title = (s) => (s.protocol === "dns" ? "Résolveur DNS" : s.name ?? s.server);
 const time = (ts) => new Date(ts * 1000).toLocaleTimeString("fr-FR");
 const date = (ts) => new Date(ts * 1000).toLocaleString("fr-FR");

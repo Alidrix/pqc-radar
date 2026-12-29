@@ -489,6 +489,16 @@ impl Engine {
                 }
                 plain::Client::Wait => {}
             },
+            Kind::Server(app) if plain::server_weak(app, &direction.data) => {
+                // RDP sans TLS : échange de clés RSA et chiffrement RC4, à la charge du serveur.
+                out.push(Observation {
+                    kex: Some("RSA".into()),
+                    verdict: Verdict::Obsolete,
+                    ..clear(app.protocol(), to, from, None, ts)
+                });
+                direction.done();
+                sent_in_clear = true;
+            }
             Kind::Server(app) => {
                 let records = plain::server_tls(app, &direction.data);
                 let hopeless = records.is_none() && direction.data.len() > MAX_PREAMBLE;
@@ -1371,5 +1381,103 @@ mod tests {
         assert!(seen
             .iter()
             .all(|o| o.client.is_some_and(|c| c.port() == 40000)));
+    }
+
+    const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
+
+    fn tls_pair() -> (Vec<u8>, Vec<u8>) {
+        (
+            tls::build::record(&tls::build::client_hello("base.lab", &[4588, 29])),
+            tls::build::record(&tls::build::server_hello(0x0304, 0x1302, Some(4588))),
+        )
+    }
+
+    #[test]
+    fn postgres_upgrades_to_tls_or_stays_in_clear() {
+        let (hello, reply) = tls_pair();
+        let out = exchange(
+            C,
+            "10.0.0.2:5432",
+            &[
+                (true, &SSL_REQUEST),
+                (false, b"S"),
+                (true, &hello),
+                (false, &reply),
+            ],
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].protocol, Protocol::Postgres);
+        assert_eq!(out[0].verdict, Verdict::Hybrid);
+        assert_eq!(out[0].name.as_deref(), Some("base.lab"));
+
+        // Le serveur refuse TLS : le message d'ouverture part en clair.
+        let startup = b"\0\0\0\x17\0\x03\0\0user\0secretuser\0\0";
+        let out = exchange(
+            C,
+            "10.0.0.2:5432",
+            &[(true, &SSL_REQUEST), (false, b"N"), (true, startup)],
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].verdict, Verdict::Clear);
+        assert!(!format!("{out:?}").contains("secretuser"));
+    }
+
+    /// Demande ou réponse de connexion X.224, comme en envoie RDP.
+    fn x224(kind: u8, body: &[u8]) -> Vec<u8> {
+        let mut m = vec![
+            3,
+            0,
+            0,
+            (11 + body.len()) as u8,
+            (6 + body.len()) as u8,
+            kind,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
+        m.extend(body);
+        m
+    }
+
+    #[test]
+    fn rdp_over_tls_and_legacy_security() {
+        let (hello, reply) = tls_pair();
+        let request = x224(
+            0xe0,
+            b"Cookie: mstshash=jdupont\r\n\x01\x00\x08\x00\x0b\0\0\0",
+        );
+        let hybrid = x224(0xd0, &[2, 0, 8, 0, 2, 0, 0, 0]);
+        let out = exchange(
+            C,
+            "10.0.0.2:3389",
+            &[
+                (true, &request),
+                (false, &hybrid),
+                (true, &hello),
+                (false, &reply),
+            ],
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            (out[0].protocol, out[0].verdict),
+            (Protocol::Rdp, Verdict::Hybrid)
+        );
+        assert!(!format!("{out:?}").contains("jdupont"));
+
+        for answer in [x224(0xd0, &[]), x224(0xd0, &[2, 0, 8, 0, 0, 0, 0, 0])] {
+            let out = exchange(C, "10.0.0.2:3389", &[(true, &request), (false, &answer)]);
+            assert_eq!(out.len(), 1);
+            assert_eq!(
+                (out[0].protocol, out[0].verdict),
+                (Protocol::Rdp, Verdict::Obsolete)
+            );
+            assert_eq!(out[0].server.port(), 3389);
+            assert!(out[0].version.is_none());
+        }
+        // Une négociation refusée ne dit rien du chiffrement.
+        let failure = x224(0xd0, &[3, 0, 8, 0, 1, 0, 0, 0]);
+        assert!(exchange(C, "10.0.0.2:3389", &[(true, &request), (false, &failure)]).is_empty());
     }
 }

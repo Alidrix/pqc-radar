@@ -74,6 +74,8 @@ pub fn cyclonedx(services: &[Service], now: u64) -> Value {
             Protocol::Ssh => "ssh",
             Protocol::Ike => "ike",
             Protocol::Wireguard => "other",
+            // Sans version TLS, c'est la sécurité RDP d'origine.
+            Protocol::Rdp if s.version.is_none() && s.kex.is_some() => "other",
             Protocol::Dns | Protocol::Http => continue,
             // Messagerie, FTP, annuaire : TLS seulement après un STARTTLS réussi.
             _ if s.kex.is_some() => "tls",

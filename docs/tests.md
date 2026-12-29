@@ -7,7 +7,7 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 
 | Essai | Contenu | Où |
 |---|---|---|
-| Tests unitaires et d'API | 68 + 8 + 1 + 3 (échanges VPN réels enregistrés) : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
+| Tests unitaires et d'API | 70 + 8 + 1 + 3 + 2 (les deux derniers lots sur des échanges réels enregistrés : VPN, PostgreSQL, RDP) : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
 | Essai réel du programme (`tests/smoke.sh`) | la console démarre, refuse sans jeton, rend rapports et CBOM, se sonde en hybride ; analyse d'une capture ; audit | CI : Linux, **Windows** |
 | Serveur MCP avec le client officiel | initialisation, 6 outils, appels, refus d'un fichier hors dossier et d'une cible interdite | CI : Linux, Windows |
 | Console dans un navigateur (`tests/ui/hud.js`) | 32 contrôles : jeton, radar, détail, filtres, exports, clavier, étiquettes, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
@@ -42,6 +42,13 @@ avec des échanges enregistrés dans `tests/fixtures/`. Ce que l'écoute ne voit
   chiffré, n'est pas suivi ; un tunnel qui échoue ensuite est compté quand même ;
 - les renouvellements de clés IKE voyagent chiffrés ;
 - les numéros de ML-KEM dans IKEv2 viennent d'un **brouillon** IETF enregistré à l'IANA.
+
+## PostgreSQL et RDP
+
+Vérifiés sur des échanges enregistrés avec **PostgreSQL 18.7** (en clair, X25519, puis
+`X25519MLKEM768` après avoir réglé `ssl_groups`), **xrdp** et **FreeRDP** (TLS, puis sécurité RDP
+d'origine). Le laboratoire ne les rejoue pas. Non essayé : serveur RDP de Windows, transport RDP
+sur UDP.
 
 ## Charge
 

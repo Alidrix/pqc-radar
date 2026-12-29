@@ -70,6 +70,9 @@ pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) ->
         (Verdict::Clear, Protocol::Ftp, _) => (Haute, "Remplacer par SFTP ou imposer FTPS (AUTH TLS) : mot de passe et fichiers lisibles."),
         (Verdict::Clear, Protocol::Ldap, _) => (Haute, "Imposer LDAPS (636) ou StartTLS : mots de passe et annuaire lisibles."),
         (Verdict::Clear, Protocol::Telnet, _) => (Haute, "Désactiver Telnet et utiliser SSH : la session entière est lisible."),
+        (Verdict::Clear, Protocol::Postgres, _) => (Haute, "Exiger TLS (hostssl dans pg_hba.conf, sslmode=verify-full côté client) : requêtes et données lisibles."),
+        (Verdict::Obsolete, Protocol::Rdp, _) => (Haute, "Imposer TLS 1.2 ou plus avec NLA : la sécurité RDP d'origine (RC4) et les anciennes versions de TLS sont cassables."),
+        (Verdict::Classic, Protocol::Rdp, _) => (Moyenne, "Vérifier si votre Windows propose le post-quantique en TLS ; sinon, n'exposer RDP qu'à travers un tunnel post-quantique."),
         (Verdict::Clear, ..) => (Haute, "Passer le service en HTTPS et rediriger HTTP : tout est lisible et modifiable."),
         (Verdict::Obsolete, Protocol::Ike, _) => (Haute, "Passer en IKEv2 avec AES-GCM, un groupe d'au moins 2048 bits et ML-KEM-768 en échange additionnel."),
         (Verdict::Unknown, Protocol::Ike, _) => (Verifier, "Si une clé prépartagée post-quantique est annoncée (PPK, RFC 8784), vérifier qu'elle est exigée des deux côtés."),
@@ -87,6 +90,7 @@ pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) ->
         (Verdict::Classic, Protocol::Ssh, _) => {
             (Moyenne, "Mettre à jour le serveur SSH (OpenSSH 9.9+ : mlkem768x25519-sha256) et vérifier KexAlgorithms.")
         }
+        (Verdict::Classic, Protocol::Postgres, Some(Blocker::Serveur)) => (Moyenne, "Côté serveur : PostgreSQL 18 avec OpenSSL 3.5+, ssl_groups = 'X25519MLKEM768:X25519'."),
         (Verdict::Classic, _, Some(Blocker::Serveur)) => (
             Moyenne,
             "Côté serveur : activer TLS 1.3 et X25519MLKEM768 (OpenSSL 3.5+) ou placer le bouclier PQC Radar devant le service.",

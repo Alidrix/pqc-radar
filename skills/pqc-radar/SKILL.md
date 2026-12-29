@@ -42,6 +42,9 @@ et `inventaire.json`.
 
 `blocker` dit qui empêche le post-quantique : `serveur` (le client le proposait) ou `client`.
 
+`analyze` lit aussi PostgreSQL et RDP (préambule puis TLS ; la sécurité RDP d'origine est
+`obsolete`).
+
 VPN : `analyze` lit IKE (IPsec) et WireGuard. IKEv2 est `hybride` si ML-KEM est retenu en
 échange additionnel ; IKEv1 est `obsolete` ; WireGuard est `classique`, et une PresharedKey
 éventuelle ne se voit pas : le dire.

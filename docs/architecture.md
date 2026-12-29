@@ -11,7 +11,7 @@ de données, pas de service externe, pas de dépendance JavaScript dans l'interf
 |---|---|
 | `src/capture.rs` | libpcap en direct (mode promiscuité) et lecture pcap/pcapng |
 | `src/engine.rs` | liaison, IP, TCP (remise en ordre), UDP, aiguillage vers les analyseurs, budgets mémoire |
-| `src/proto/` | TLS, QUIC, SSH, IKE et WireGuard, DNS, HTTP, STARTTLS et protocoles en clair : des fonctions qui lisent des octets hostiles sans jamais paniquer (tests aléatoires) |
+| `src/proto/` | TLS, QUIC, SSH, IKE et WireGuard, DNS, HTTP, STARTTLS, PostgreSQL, RDP et protocoles en clair : des fonctions qui lisent des octets hostiles sans jamais paniquer (tests aléatoires) |
 | `src/algo.rs` | la table des groupes TLS et des échanges de clés SSH, avec leur verdict |
 | `src/inventory.rs` | agrégation par service, régressions, persistance |
 | `src/assess.rs` | indice d'exposition et action conseillée |
