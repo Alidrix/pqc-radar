@@ -87,6 +87,22 @@ impl Net {
     }
 
     /// Segment à un numéro de séquence arbitraire.
+    pub fn server_reset(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        PacketBuilder::ethernet2([2; 6], [4; 6])
+            .ipv4(self.server.ip().octets(), self.client.ip().octets(), 64)
+            .tcp(
+                self.server.port(),
+                self.client.port(),
+                self.server_seq,
+                65535,
+            )
+            .rst()
+            .write(&mut out, &[])
+            .expect("paquet");
+        out
+    }
+
     pub fn raw(&mut self, from_client: bool, offset: u32, data: &[u8]) -> Vec<u8> {
         let (from, to, base) = if from_client {
             (self.client, self.server, 1001)

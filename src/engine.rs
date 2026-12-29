@@ -227,9 +227,6 @@ impl Engine {
             Some(TransportSlice::Tcp(tcp)) => {
                 let from = SocketAddr::new(src, tcp.source_port());
                 let to = SocketAddr::new(dst, tcp.destination_port());
-                if let Some(c) = self.connections.get_mut(&pair(from, to)) {
-                    c.answered |= c.client != Some(from);
-                }
                 if tcp.syn() {
                     self.open(from, to, tcp.ack(), tcp.sequence_number().wrapping_add(1));
                     return out;
@@ -297,6 +294,11 @@ impl Engine {
             .is_some_and(|d| d.kind.may_end_in_tls())
         {
             self.inspect(from, to, true, ts, out);
+        }
+        // La fermeture par le serveur prouve, elle aussi, que son sens est visible. Ce repère n'est
+        // pas tenu à chaque paquet : le coût se voyait à l'essai de charge.
+        if let Some(c) = self.connections.get_mut(&pair(from, to)) {
+            c.answered |= c.client != Some(from);
         }
         self.directions.remove(&(from, to));
         if reset {
@@ -410,6 +412,7 @@ impl Engine {
             return;
         };
         let conn = self.connections.entry(pair(from, to)).or_default();
+        conn.answered |= conn.client.is_some_and(|c| c != from);
         let mut sent_in_clear = false;
         match direction.kind {
             Kind::Tls => match tls::parse_records(&direction.data, last_chance) {
@@ -1032,6 +1035,9 @@ mod tests {
             count(&[both[0].clone(), both[1].clone(), both[2].clone()]),
             0
         );
+        // Même sans SYN-ACK observé, une fermeture venue du serveur suffit.
+        let reset = net.server_reset();
+        assert_eq!(count(&[both[0].clone(), both[2].clone(), reset]), 0);
     }
 
     #[test]
