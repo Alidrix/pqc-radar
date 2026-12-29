@@ -121,6 +121,25 @@ const ROWS: &[Row] = &[
         Verdict::Hybrid,
         None,
     ),
+    // VPN : l'identité voyage chiffrée, il n'y a donc pas de nom.
+    (
+        Protocol::Ike,
+        "10.20.0.40:500",
+        "",
+        Some("2.0"),
+        Some("modp2048"),
+        Verdict::Classic,
+        Some(Blocker::Serveur),
+    ),
+    (
+        Protocol::Wireguard,
+        "10.20.0.41:51820",
+        "",
+        None,
+        Some("X25519"),
+        Verdict::Classic,
+        None,
+    ),
 ];
 
 /// Observation fictive numéro `i` (la suite est déterministe).
@@ -139,7 +158,7 @@ pub fn observation(i: u64, ts: u64) -> Observation {
             50000,
         ))),
         server: server.parse().expect("adresse de démonstration"),
-        name: Some(name.into()),
+        name: (!name.is_empty()).then(|| name.into()),
         version: version.map(Into::into),
         kex: kex.map(Into::into),
         cipher: None,

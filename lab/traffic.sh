@@ -35,3 +35,10 @@ run "LDAP en clair"      python3 -c "import socket; s=socket.create_connection((
 run "Telnet en clair"    python3 -c "import socket; s=socket.create_connection(('$M', $TELNET), 5); s.recv(100); s.sendall(b'\xff\xfc\x18lab\r\n')"
 run "QUIC hybride"       quic_lab client "${S:-quic}:4443" quic.lab
 run "QUIC classique"     python3 /lab/quic_classic.py "${S:-quic}" 4443 quic-ancien.lab
+# VPN : seulement depuis le réseau du laboratoire (les ports 500 et 4500 ne sont pas publiés).
+if [ -z "$S" ]; then
+  PQ=aes256gcm16-prfsha384-x25519-ke1_mlkem768
+  run "IPsec hybride"    /lab/vpn.sh ike vpn-hybride "$PQ"
+  run "IPsec classique"  /lab/vpn.sh ike vpn-classique "$PQ,aes256gcm16-prfsha384-x25519"
+  run "WireGuard"        /lab/vpn.sh wg wireguard
+fi

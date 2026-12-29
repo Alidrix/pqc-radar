@@ -16,7 +16,7 @@ dit service par service ce qui est protégé, ce qui ne l'est pas, et qui doit a
 
 | | |
 |---|---|
-| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH ; STARTTLS (SMTP, IMAP, POP3, FTP, LDAP) ; en direct ou depuis un fichier |
+| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH ; VPN IPsec (IKE) et WireGuard ; STARTTLS (SMTP, IMAP, POP3, FTP, LDAP) ; en direct ou depuis un fichier |
 | **Débusquer** | ce qui passe en clair : DNS, HTTP, mots de passe FTP, POP3, IMAP, SMTP, LDAP, sessions Telnet |
 | **Juger** | post-quantique, hybride, classique, obsolète, en clair ; blocage côté client ou serveur ; régressions |
 | **Vérifier** | sonde TLS et SSH (vos serveurs et ceux de vos fournisseurs), audit de nginx, Apache, sshd, HAProxy, OpenSSL |
@@ -30,7 +30,7 @@ dit service par service ce qui est protégé, ce qui ne l'est pas, et qui doit a
 # Interface avec des données fictives
 docker build -t pqc-radar . && docker run --rm -p 127.0.0.1:8443:8443 pqc-radar
 
-# Laboratoire réel : 10 conteneurs de test, le capteur, puis le trafic
+# Laboratoire réel : 13 conteneurs de test, le capteur, puis le trafic
 docker compose up -d --build
 docker compose --profile test run --rm client
 docker compose exec capteur cat /data/console.token   # https://localhost:8443/#<jeton>
@@ -93,7 +93,9 @@ Exemples de rapports produits sur le laboratoire :
 ## Limites à connaître
 
 - L'écoute passive ne voit ni les certificats TLS 1.3 ni ce qu'un service n'a pas échangé.
-- Pas encore de DoT, DoH, ECH, IKEv2 ni RDP.
+- Pas encore de DoT, DoH, ECH, RDP ni OpenVPN.
+- VPN : la clé prépartagée de WireGuard ne se voit pas sur le réseau ; une PPK IPsec est
+  annoncée mais son usage ne se vérifie pas. ML-KEM dans IKEv2 est encore un brouillon IETF.
 - La messagerie, FTP, LDAP et Telnet ne sont reconnus que sur leurs ports habituels.
 - Les certificats ne sont lus que par la sonde, qui ne vérifie pas la chaîne de confiance.
 - L'outil réduit l'exposition ; il n'anonymise pas (les adresses et les volumes restent

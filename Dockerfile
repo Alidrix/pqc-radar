@@ -14,7 +14,8 @@ RUN cargo build --release --locked --example quic_lab
 # Outils du laboratoire : docker compose les utilise, la production n'en a pas besoin.
 FROM ubuntu:26.04 AS lab
 RUN apt-get update && apt-get install -y --no-install-recommends openssl openssh-server openssh-client \
-    dnsmasq-base bind9-dnsutils python3 python3-aioquic curl && rm -rf /var/lib/apt/lists/*
+    dnsmasq-base bind9-dnsutils python3 python3-aioquic curl \
+    strongswan-charon strongswan-swanctl libstrongswan-standard-plugins wireguard-go wireguard-tools iproute2 iputils-ping && rm -rf /var/lib/apt/lists/*
 COPY --from=lab-build /src/target/release/examples/quic_lab /usr/local/bin/
 COPY lab/ /lab/
 

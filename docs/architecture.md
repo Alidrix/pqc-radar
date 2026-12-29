@@ -11,7 +11,7 @@ de données, pas de service externe, pas de dépendance JavaScript dans l'interf
 |---|---|
 | `src/capture.rs` | libpcap en direct (mode promiscuité) et lecture pcap/pcapng |
 | `src/engine.rs` | liaison, IP, TCP (remise en ordre), UDP, aiguillage vers les analyseurs, budgets mémoire |
-| `src/proto/` | TLS, QUIC, SSH, DNS, HTTP, STARTTLS et protocoles en clair : des fonctions qui lisent des octets hostiles sans jamais paniquer (tests aléatoires) |
+| `src/proto/` | TLS, QUIC, SSH, IKE et WireGuard, DNS, HTTP, STARTTLS et protocoles en clair : des fonctions qui lisent des octets hostiles sans jamais paniquer (tests aléatoires) |
 | `src/algo.rs` | la table des groupes TLS et des échanges de clés SSH, avec leur verdict |
 | `src/inventory.rs` | agrégation par service, régressions, persistance |
 | `src/assess.rs` | indice d'exposition et action conseillée |
@@ -58,6 +58,16 @@ de données, pas de service externe, pas de dépendance JavaScript dans l'interf
   serveur a choisi du classique ; le client, s'il n'en proposait aucun.
 - **Régression** : un service qui était protégé et dont le **serveur** choisit maintenant du
   classique. Un vieux client ne déclenche pas d'alerte.
+
+### VPN
+
+| Ce qui est vu | Verdict |
+|---|---|
+| IKEv2 : proposition retenue avec ML-KEM en échange additionnel (RFC 9370) | hybride |
+| IKEv2 : groupe classique seul | classique ; côté passerelle si l'initiateur proposait ML-KEM |
+| IKEv2 : groupe de moins de 2048 bits, DES ou 3DES ; tout IKEv1 | obsolète |
+| IKEv2 : clé prépartagée annoncée (PPK, RFC 8784) | inconnu : à vérifier |
+| WireGuard : demande et réponse de même index | classique (X25519) |
 
 ## API de la console
 

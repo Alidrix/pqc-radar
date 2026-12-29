@@ -28,6 +28,9 @@ EXPECTED = [
     ("Telnet", "telnet", 23, None, "clair", None, None),
     ("QUIC hybride", "quic", 4443, "quic.lab", "hybride", None, "1.3"),
     ("QUIC client ancien (aioquic)", "quic", 4443, "quic-ancien.lab", "classique", "client", "1.3"),
+    ("IPsec hybride", "ike", 500, None, "hybride", None, "2.0"),
+    ("IPsec passerelle classique", "ike", 500, None, "classique", "serveur", "2.0"),
+    ("WireGuard", "wireguard", 51820, None, "classique", None, None),
 ]
 
 

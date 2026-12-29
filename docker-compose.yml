@@ -51,6 +51,19 @@ services:
     <<: *lab
     command: quic_lab serve 0.0.0.0:4443
     ports: ["4443:4443/udp"]
+  vpn-hybride: # IPsec : X25519 et ML-KEM-768
+    <<: *lab
+    command: /lab/vpn.sh passerelle aes256gcm16-prfsha384-x25519-ke1_mlkem768
+    cap_add: [NET_ADMIN]
+  vpn-classique: # IPsec : refuse ML-KEM
+    <<: *lab
+    command: /lab/vpn.sh passerelle aes256gcm16-prfsha384-x25519
+    cap_add: [NET_ADMIN]
+  wireguard:
+    <<: *lab
+    command: /lab/vpn.sh wireguard
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun]
 
   capteur:
     build: { context: ., target: runtime }
@@ -70,6 +83,8 @@ services:
     <<: *lab
     command: /lab/traffic.sh
     environment: { SERVER: "${SERVER:-}" }
+    cap_add: [NET_ADMIN] # monte les VPN d'essai
+    devices: [/dev/net/tun]
     profiles: [test]
 
 networks:

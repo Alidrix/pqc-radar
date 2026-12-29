@@ -7,6 +7,7 @@ pub mod plain;
 pub mod quic;
 pub mod ssh;
 pub mod tls;
+pub mod vpn;
 
 /// Curseur de lecture qui renvoie `None` au lieu de paniquer.
 pub struct Reader<'a>(pub &'a [u8]);

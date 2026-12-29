@@ -151,7 +151,8 @@ pub fn explain(name: &str) -> (Verdict, String) {
             } else if lower == "rsa" || lower.starts_with("ecdsa") || lower.starts_with("ed25519") {
                 Some(Verdict::Classic)
             } else {
-                ssh_verdict(&lower).filter(|v| *v != Verdict::Unknown)
+                crate::proto::vpn::name_verdict(name)
+                    .or_else(|| ssh_verdict(&lower).filter(|v| *v != Verdict::Unknown))
             }
         })
         .unwrap_or(Verdict::Unknown);

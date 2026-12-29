@@ -71,6 +71,8 @@ const blips = new Map();
 
 const keyOf = (s) => `${s.protocol}|${s.server}|${s.port}|${s.protocol === "dns" ? "" : s.name ?? ""}`;
 const hostPort = (s) => (s.server.includes(":") ? `[${s.server}]:${s.port}` : `${s.server}:${s.port}`);
+/** Nom court affiché d'un protocole. */
+const proto = (p) => ({ ike: "IPSEC", wireguard: "WG" })[p] ?? p.toUpperCase();
 const title = (s) => (s.protocol === "dns" ? "Résolveur DNS" : s.name ?? s.server);
 const time = (ts) => new Date(ts * 1000).toLocaleTimeString("fr-FR");
 const date = (ts) => new Date(ts * 1000).toLocaleString("fr-FR");
@@ -191,6 +193,9 @@ function drawRadar() {
   const points = places.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]);
   const labelled = [...RESERVED];
   const limit = RESERVED.length + 24;
+  // Demi-largeur visible en unités du radar : une étiquette ne déborde pas sur les panneaux.
+  const { width: w, height: h } = $("radar").getBoundingClientRect();
+  const reach = w && h ? (500 * w) / Math.min(w, h) : 500;
   for (const [i, s] of shown.entries()) {
     const key = keyOf(s);
     seen.add(key);
@@ -202,31 +207,37 @@ function drawRadar() {
     group.setAttribute("class", `blip ${v.cls}${filter && filter !== v.group ? " dim" : ""}${key === selected ? " selected" : ""}`);
     const size = Math.min(15, 7 + Math.log2(1 + s.count));
     group.querySelector(".shape")?.setAttribute("d", SHAPES[v.group](size));
-    const description = `${title(s)}, ${s.protocol.toUpperCase()}, ${named(s.verdict)}`;
+    const description = `${title(s)}, ${proto(s.protocol)}, ${named(s.verdict)}`;
     group.setAttribute("aria-label", description);
     const tip = group.querySelector("title");
     if (tip) tip.textContent = `${description}\n${hostPort(s)}${s.kex ? "\n" + s.kex : ""}`;
     // Étiquettes : les plus exposés d'abord, à droite ou à gauche du point selon la place.
     const text = /** @type {SVGTextElement} */ (group.querySelector("text"));
     // Sans nom, l'adresse seule ne distingue pas deux services d'une même machine.
-    const full = s.name || s.protocol === "dns" ? title(s) : `${s.protocol.toUpperCase()} ${s.server}`;
+    const full = s.name || s.protocol === "dns" ? title(s) : `${proto(s.protocol)} ${s.server}`;
     const name = full.length > 24 ? `${full.slice(0, 23)}…` : full;
-    let side = 0;
+    // À droite ou à gauche du point, sinon au-dessus ou en dessous.
+    /** @type {[number, number, string]|undefined} */
+    let spot;
     if (labelled.length < limit && (!filter || filter === v.group)) {
-      for (const way of x > 250 ? [-1, 1] : [1, -1]) {
-        const a = x + way * 20;
-        const box = [Math.min(a, a + way * name.length * 9.5), y - 14, Math.max(a, a + way * name.length * 9.5), y + 14];
-        if (labelled.every((o) => apart(box, o)) && points.every((o, j) => j === i || apart(box, o))) {
+      const sides = x > 250 ? [-1, 1] : [1, -1];
+      const width = name.length * 9.5;
+      /** @type {[number, number, string][]} */
+      const spots = [...sides.map((w) => /** @type {[number, number, string]} */ ([20 * w, 0, w < 0 ? "end" : "start"])), [0, -28, "middle"], [0, 28, "middle"]];
+      for (const [dx, dy, anchor] of spots) {
+        const left = x + dx - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
+        const box = [left, y + dy - 14, left + width, y + dy + 14];
+        if (box[0] >= -reach && box[2] <= reach && labelled.every((o) => apart(box, o)) && points.every((o, j) => j === i || apart(box, o))) {
           labelled.push(box);
-          side = way;
+          spot = [dx, dy, anchor];
           break;
         }
       }
     }
-    text.textContent = side ? name : "";
-    text.setAttribute("x", String(20 * side));
-    text.setAttribute("text-anchor", side < 0 ? "end" : "start");
-    text.setAttribute("y", "6");
+    text.textContent = spot ? name : "";
+    text.setAttribute("x", String(spot?.[0] ?? 0));
+    text.setAttribute("text-anchor", spot?.[2] ?? "start");
+    text.setAttribute("y", String((spot?.[1] ?? 0) + 6));
   }
   for (const [key, group] of blips) {
     if (!seen.has(key)) {
@@ -298,7 +309,7 @@ function drawTodo() {
     const v = VERDICTS[s.verdict] ?? VERDICTS.inconnu;
     const button = el("button", undefined, v.cls);
     button.setAttribute("type", "button");
-    const head = el("span", `${title(s)}  ·  ${s.protocol.toUpperCase()}  ·  ${named(s.verdict)}`);
+    const head = el("span", `${title(s)}  ·  ${proto(s.protocol)}  ·  ${named(s.verdict)}`);
     button.append(head, el("small", s.advice.action));
     button.addEventListener("click", () => select(keyOf(s)));
     const item = el("li");
@@ -313,7 +324,7 @@ function drawFeed(events) {
   for (const e of events.slice(-40)) {
     const v = VERDICTS[e.verdict] ?? VERDICTS.inconnu;
     const item = el("li", undefined, e.regression ? "regression" : "");
-    item.append(el("time", time(e.ts)), glyph(v.group, v.cls), el("span", e.protocol.toUpperCase(), "proto"), el("span", `${e.regression ? "RÉGRESSION " : ""}${e.name ?? e.server} ${e.kex ?? named(e.verdict)}`));
+    item.append(el("time", time(e.ts)), glyph(v.group, v.cls), el("span", proto(e.protocol), "proto"), el("span", `${e.regression ? "RÉGRESSION " : ""}${e.name ?? e.server} ${e.kex ?? named(e.verdict)}`));
     feed.prepend(item);
   }
   while (feed.childElementCount > 40) feed.lastElementChild?.remove();
@@ -342,6 +353,9 @@ function setFilter(group) {
   for (const b of $("verdicts").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.group === filter));
 }
 
+// La place disponible pour les étiquettes change avec la fenêtre.
+addEventListener("resize", () => drawRadar());
+
 function select(key) {
   selected = key;
   drawRadar();
@@ -358,7 +372,7 @@ function drawDetail() {
   $("d-badge").replaceChildren(glyph(v.group, v.cls), el("span", `${named(s.verdict)} · priorité ${s.advice.priority}`, v.cls));
   const facts = [
     ["Adresse", hostPort(s)],
-    ["Protocole", `${s.protocol.toUpperCase()} ${s.version ?? ""}`],
+    ["Protocole", `${proto(s.protocol)} ${s.version ?? ""}`],
     ["Échange de clés", s.kex],
     ["Chiffrement", s.cipher],
     ["Qui bloque", s.blocker && `le ${s.blocker}`],

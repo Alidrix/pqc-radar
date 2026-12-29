@@ -183,7 +183,7 @@ d.arrow([(665, 552), (665, 585), (1070, 585), (1070, 381), (1094, 381)], TEAL, l
 d.zone(120, 640, 500, 245, TEAL, "CAPTEUR PQC Radar — Ubuntu Server")
 d.text(134, 876, "2 cartes réseau : capture sans adresse IP, gestion dans le VLAN 99", size=12, color=GREY)
 d.node(140, 700, 215, 155, TEAL, "wireshark", "Carte de capture", ["reçoit la copie", "n'émet rien"])
-d.node(385, 700, 215, 155, TEAL, "rust", "pqc-radar sensor", ["TLS, QUIC, SSH,", "STARTTLS, clair", "--send vers la console"])
+d.node(385, 700, 215, 155, TEAL, "rust", "pqc-radar sensor", ["TLS, QUIC, SSH, VPN,", "STARTTLS, clair", "--send vers la console"])
 d.arrow([(357, 780), (383, 780)], TEAL)
 d.arrow([(390, 472), (390, 610), (247, 610), (247, 698)], ORANGE, dash=True, label="Port miroir (SPAN) ou TAP\ncopie en lecture seule", at=(402, 600))
 
@@ -234,18 +234,20 @@ for i, (pic, title, detail) in enumerate([
     ("linux", "SSH", "listes KEXINIT, algorithme retenu"),
     ("file", "HTTP en clair", "en-tête Host seulement"),
     ("shield", "QUIC", "messages TLS des trames CRYPTO"),
-    ("server", "Messagerie, FTP, LDAP", "STARTTLS, mots de passe en clair")]):
-    d.row(590, 150 + i * 90, 280, 72, GREEN, pic, title, detail)
+    ("server", "Messagerie, FTP, LDAP", "STARTTLS, mots de passe en clair"),
+    ("shield", "VPN : IKE et WireGuard", "méthode retenue, ML-KEM ou non")]):
+    d.row(590, 150 + i * 82, 280, 70, GREEN, pic, title, detail)
 # TCP alimente DNS, TLS, SSH et HTTP ; UDP alimente DNS (port 53) et QUIC.
 d.arrow([(512, 175), (588, 175)], TEAL, label="UDP 53", at=(518, 167))
-for y in (196, 276, 366, 456, 636):
+for y in (196, 267, 349, 431, 595):
     d.arrow([(512, 370), (550, 370), (550, y), (588, y)], TEAL)
-d.arrow([(512, 546), (588, 546)], TEAL)
+d.arrow([(512, 513), (588, 513)], TEAL)
+d.arrow([(285, 555), (285, 677), (588, 677)], TEAL, label="UDP 500, 4500…", at=(310, 669))
 d.node(950, 150, 260, 150, BLUE, "gear", "Observation", ["verdict : de « post-quantique »", "à « en clair »", "qui bloque : client ou serveur"])
 d.node(950, 340, 260, 110, BLUE, "shield", "Vie privée", ["adresse du client remplacée", "par une empreinte jetable"])
 d.node(950, 490, 260, 170, BLUE, "db", "Inventaire", ["par service", "pire des 32 dernières connexions", "régressions", "10 000 services au plus", "fichier local en 0600"])
 d.arrow([(872, 188), (948, 188)], GREEN)
-for y in (276, 366, 456, 546, 636):
+for y in (267, 349, 431, 513, 595, 677):
     d.arrow([(872, y), (910, y), (910, 188)], GREEN)
 d.arrow([(1080, 302), (1080, 338)], BLUE)
 d.arrow([(1080, 452), (1080, 488)], BLUE)
@@ -261,7 +263,7 @@ for i, (pic, title, detail) in enumerate([
 
 d.node(570, 790, 320, 90, PURPLE, "", "Sonde active", ["TLS : clés et certificat  •  SSH : liste proposée", "cibles limitées par une liste d'autorisation"])
 d.node(930, 790, 300, 90, PURPLE, "", "Audit de configuration", ["nginx, Apache, sshd, HAProxy, openssl.cnf", "constats ligne par ligne, sans rien modifier"])
-d.arrow([(135, 622), (135, 700), (912, 700), (912, 600), (948, 600)], ORANGE, label="observations déjà jugées par le capteur", at=(330, 692))
+d.arrow([(135, 622), (135, 728), (912, 728), (912, 600), (948, 600)], ORANGE, label="observations déjà jugées par le capteur", at=(330, 721))
 d.arrow([(730, 788), (730, 766), (934, 766), (934, 640), (948, 640)], PURPLE, dash=True, label="la sonde ajoute à l'inventaire", at=(742, 759))
 d.save("2-moteur")
 
@@ -297,19 +299,20 @@ d.arrow([(892, 720), (1118, 720)], GREY, label="HTTP, boucle locale seulement", 
 d.save("3-ia-locale")
 
 # ---------------------------------------------------------------- 4. Laboratoire
-d = Diagram(1600, 1000, "Laboratoire local : chaque cas est joué pour de vrai", "docker compose up  •  le capteur écoute le pont pqclab  •  lab/e2e.sh vérifie les 19 services attendus")
+d = Diagram(1600, 1000, "Laboratoire local : chaque cas est joué pour de vrai", "docker compose up  •  le capteur écoute le pont pqclab  •  lab/e2e.sh vérifie les 22 services attendus")
 d.zone(20, 100, 1330, 830, NAVY, "Votre serveur Ubuntu ou WSL2 — Docker Engine")
 d.boxes.append(icon("ubuntu", 1270, 112, 28))
 d.boxes.append(icon("docker", 1308, 112, 28, BLUE))
 d.rect(60, 470, 1250, 60, ORANGE, fill="#fff6ea")
 d.text(685, 506, "Pont Docker « pqclab » : tout le trafic entre conteneurs passe ici", size=15, color=ORANGE, weight=800, anchor="middle")
-top = [("openssl", GREEN, "hybride :4433", "X25519MLKEM768", "hybride"), ("openssl", ORANGE, "classique :4434", "X25519", "bloqué côté serveur"),
+top = [("openssl", GREEN, "hybride :4433", "X25519MLKEM768", "hybride"), ("openssl", ORANGE, "classique :4434", "X25519", "côté serveur"),
        ("openssl", ORANGE, "tls12 :4435", "TLS 1.2", "classique"), ("openssl", RED, "rsa :4436", "échange RSA", "obsolète"),
-       ("rust", GREEN, "quic :4443/udp", "quinn", "hybride")]
+       ("rust", GREEN, "quic :4443/udp", "quinn", "hybride"), ("shield", GREEN, "vpn-hybride", "IPsec, ML-KEM", "hybride"),
+       ("shield", ORANGE, "vpn-classique", "IPsec, X25519", "côté serveur"), ("shield", ORANGE, "wireguard", "UDP 51820", "classique")]
 for i, (logo, color, title, detail, verdict) in enumerate(top):
-    x = 60 + i * 254
-    d.node(x, 170, 234, 170, color, logo, title, [detail, "attendu : " + verdict])
-    d.arrow([(x + 117, 342), (x + 117, 468)], color, both=True)
+    x = 60 + i * 157
+    d.node(x, 170, 147, 170, color, logo, title, [detail, "attendu :", verdict])
+    d.arrow([(x + 73, 342), (x + 73, 468)], color, both=True)
 bottom = [("linux", GREEN, "ssh-hybride :22", "OpenSSH 10", "hybride"), ("linux", ORANGE, "ssh-classique :22", "curve25519 seul", "classique"),
           ("globe", RED, "dns :53/udp", "dnsmasq", "en clair"), ("python", RED, "web :80", "HTTP", "en clair"),
           ("server", RED, "mail :21 à :389", "STARTTLS ou clair", "les deux")]
@@ -317,14 +320,14 @@ for i, (logo, color, title, detail, verdict) in enumerate(bottom):
     x = 60 + i * 176
     d.node(x, 620, 164, 140, color, logo, title, [detail, "attendu : " + verdict])
     d.arrow([(x + 82, 618), (x + 82, 532)], color, both=True)
-d.node(940, 590, 370, 170, PURPLE, "python", "client (profil test)", ["openssl s_client (dont STARTTLS),", "ssh, dig, curl, quinn et aioquic,", "une connexion de chaque sorte"])
+d.node(940, 590, 370, 170, PURPLE, "python", "client (profil test)", ["openssl s_client (dont STARTTLS),", "ssh, dig, curl, quinn, aioquic,", "swanctl, wg : une de chaque sorte"])
 d.arrow([(1125, 588), (1125, 532)], PURPLE, label="génère le trafic", at=(1135, 565))
 d.node(330, 800, 420, 110, TEAL, "rust", "capteur (réseau de l'hôte)", ["pqc-radar run --iface pqclab", "NET_RAW seul, système de fichiers en lecture seule"], size=26)
 d.node(940, 800, 370, 110, NAVY, "screen", "Navigateur", ["https://localhost:8443/#jeton"], size=28)
 d.arrow([(934, 532), (934, 855), (752, 855)], ORANGE, dash=True, label="écoute", at=(845, 847))
 d.arrow([(938, 880), (752, 880)], NAVY, label="HTTPS", at=(830, 873))
 d.panel(1370, 100, 210, "VERDICTS", [("dot", "Hybride PQ", GREEN), ("dot", "Classique", ORANGE), ("dot", "Obsolète ou en clair", RED), ("dot", "Trafic d'essai", PURPLE), ("dot", "PQC Radar", TEAL)])
-d.panel(1370, 290, 210, "TECHNOLOGIES", [("logo", "Docker", "docker"), ("logo", "Ubuntu 26.04", "ubuntu"), ("logo", "OpenSSL 3.5", "openssl"), ("logo", "OpenSSH 10", "linux"), ("logo", "Rust", "rust"), ("logo", "Python", "python")])
+d.panel(1370, 290, 210, "TECHNOLOGIES", [("logo", "Docker", "docker"), ("logo", "Ubuntu 26.04", "ubuntu"), ("logo", "OpenSSL 3.5", "openssl"), ("logo", "OpenSSH 10", "linux"), ("logo", "strongSwan, WireGuard", "shield"), ("logo", "Rust", "rust"), ("logo", "Python", "python")])
 d.banner(945, "Depuis un autre PC : SERVER=adresse-du-serveur docker compose --profile test run --rm client")
 d.save("4-laboratoire")
 

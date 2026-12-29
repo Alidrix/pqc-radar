@@ -4,7 +4,7 @@
 
 use crate::algo;
 use crate::model::{Blocker, Observation, Protocol, Verdict};
-use crate::proto::{dns, http, plain, quic, ssh, tls};
+use crate::proto::{dns, http, plain, quic, ssh, tls, vpn};
 use etherparse::{NetSlice, SlicedPacket, TransportSlice};
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr};
@@ -195,8 +195,20 @@ struct QuicConnection {
     done: bool,
 }
 
+/// Négociation de VPN en cours entre deux extrémités.
+#[derive(Default)]
+struct Tunnel {
+    /// Identifiant choisi par l'initiateur (IKE) ou index d'émetteur (WireGuard).
+    id: [u8; 8],
+    /// L'initiateur proposait-il le post-quantique ?
+    offered: Option<bool>,
+    /// Une réponse a déjà été comptée : les suivantes sont des répétitions.
+    answered: bool,
+}
+
 #[derive(Default)]
 pub struct Engine {
+    tunnels: HashMap<Pair, Tunnel>,
     directions: HashMap<Pair, Direction>,
     connections: HashMap<Pair, Connection>,
     quic: HashMap<Pair, QuicConnection>,
@@ -267,6 +279,7 @@ impl Engine {
         self.directions.clear();
         self.connections.clear();
         self.quic.clear();
+        self.tunnels.clear();
         out
     }
 
@@ -527,8 +540,130 @@ impl Engine {
             }
             return;
         }
+        if [from.port(), to.port()]
+            .iter()
+            .any(|p| matches!(p, 500 | 4500))
+        {
+            let natt = from.port() == 4500 || to.port() == 4500;
+            if let Some(message) = vpn::ike(payload, natt) {
+                self.ike(from, to, message, ts, out);
+                return;
+            }
+        }
+        if let Some(message) = vpn::wireguard(payload) {
+            self.wireguard(from, to, message, ts, out);
+            return;
+        }
         for packet in quic::initials(payload) {
             self.quic_initial(from, to, &packet, ts, out);
+        }
+    }
+
+    fn tunnel(&mut self, key: Pair, id: [u8; 8]) -> &mut Tunnel {
+        if self.tunnels.len() >= MAX_FLOWS / 10 {
+            self.tunnels.clear();
+        }
+        let tunnel = self.tunnels.entry(key).or_default();
+        if tunnel.id != id {
+            *tunnel = Tunnel {
+                id,
+                ..Tunnel::default()
+            };
+        }
+        tunnel
+    }
+
+    fn ike(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        message: vpn::Ike,
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        let (spi, version, kex, cipher, verdict) = match message {
+            vpn::Ike::Offer { spi, post_quantum } => {
+                self.tunnel(pair(from, to), spi).offered = Some(post_quantum);
+                return;
+            }
+            vpn::Ike::Answer { spi, choice } => (
+                spi,
+                "2.0",
+                Some(choice.kex()),
+                choice.encryption.map(|e| format!("ENCR-{e}")),
+                choice.verdict(),
+            ),
+            vpn::Ike::Legacy { spi, method } => (
+                spi,
+                "1.0",
+                vpn::legacy_name(method),
+                None,
+                Verdict::Obsolete,
+            ),
+        };
+        let tunnel = self.tunnel(pair(from, to), spi);
+        if std::mem::replace(&mut tunnel.answered, true) {
+            return;
+        }
+        let blocker = tunnel
+            .offered
+            .filter(|_| matches!(verdict, Verdict::Classic | Verdict::Obsolete))
+            .map(|offered| {
+                if offered {
+                    Blocker::Serveur
+                } else {
+                    Blocker::Client
+                }
+            });
+        out.push(Observation {
+            protocol: Protocol::Ike,
+            client: Some(to),
+            server: from,
+            name: None,
+            version: Some(version.into()),
+            kex,
+            cipher,
+            verdict,
+            blocker,
+            ts,
+        });
+    }
+
+    /// Seule une poignée de main complète est comptée : la réponse doit reprendre l'index vu dans
+    /// la demande, ce qui écarte les paquets UDP qui ne font que ressembler à WireGuard.
+    fn wireguard(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        message: vpn::Wireguard,
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        let widen = |index: u32| u64::from(index).to_le_bytes();
+        match message {
+            vpn::Wireguard::Initiation { sender } => {
+                self.tunnel(pair(from, to), widen(sender)).answered = false;
+            }
+            vpn::Wireguard::Response { receiver } => {
+                let Some(tunnel) = self.tunnels.get_mut(&pair(from, to)) else {
+                    return;
+                };
+                if tunnel.id != widen(receiver) || std::mem::replace(&mut tunnel.answered, true) {
+                    return;
+                }
+                out.push(Observation {
+                    protocol: Protocol::Wireguard,
+                    client: Some(to),
+                    server: from,
+                    name: None,
+                    version: None,
+                    kex: Some("X25519".into()),
+                    cipher: None,
+                    verdict: Verdict::Classic,
+                    blocker: None,
+                    ts,
+                });
+            }
         }
     }
 

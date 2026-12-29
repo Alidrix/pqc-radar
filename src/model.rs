@@ -59,6 +59,9 @@ pub enum Protocol {
     Ftp,
     Ldap,
     Telnet,
+    /// IKE, la négociation d'IPsec.
+    Ike,
+    Wireguard,
 }
 
 impl Protocol {
@@ -75,6 +78,8 @@ impl Protocol {
             Protocol::Ftp => "FTP",
             Protocol::Ldap => "LDAP",
             Protocol::Telnet => "Telnet",
+            Protocol::Ike => "IPsec",
+            Protocol::Wireguard => "WireGuard",
         }
     }
 }

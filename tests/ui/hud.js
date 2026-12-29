@@ -55,7 +55,7 @@ async function blackShare(page) {
   await page.waitForTimeout(2500);
   check(!page.url().includes(token), "le jeton disparaît de l'adresse");
   check(await page.locator("#demo").isVisible(), "la démonstration est signalée");
-  check((await page.locator(".blip").count()) === 12, "12 services sur le radar");
+  check((await page.locator(".blip").count()) === 14, "14 services sur le radar");
   check(/^\d+$/.test(await page.locator("#index").textContent()), "indice affiché");
   check((await page.locator("#todo li button").count()) >= 5, "liste des priorités");
   check((await page.locator("#feed li").count()) > 5, "flux en direct");
@@ -111,10 +111,22 @@ async function blackShare(page) {
   await page.keyboard.press("m");
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), "1920×1080 sans défilement");
 
+  const overflowing = () => page.evaluate(() => {
+    const area = document.getElementById("radar").getBoundingClientRect();
+    return [...document.querySelectorAll("#radar .blip text")]
+      .filter((t) => t.textContent)
+      .filter((t) => {
+        const box = t.getBoundingClientRect();
+        return box.left < area.left - 6 || box.right > area.right + 6;
+      })
+      .map((t) => t.textContent);
+  });
   for (const [name, width, height] of [["1280", 1280, 720], ["portable", 1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(600);
     check(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), `${width}×${height} sans défilement`);
+    const outside = await overflowing();
+    check(outside.length === 0, `${width}×${height} étiquettes dans le radar ${outside.join(", ")}`);
     await page.screenshot({ path: path.join(out, `hud-${name}.png`) });
   }
   await page.setViewportSize({ width: 390, height: 844 });

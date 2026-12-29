@@ -39,7 +39,7 @@ pub fn definitions() -> Vec<(&'static str, &'static str, Value)> {
          json!({ "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] })),
         ("probe_tls", "Ouvre une poignée de main TLS avec un serveur autorisé et dit si l'échange de clés et le certificat sont post-quantiques.", target(443)),
         ("probe_ssh", "Lit les échanges de clés proposés par un serveur SSH autorisé.", target(22)),
-        ("analyze_pcap", "Analyse un fichier de capture (pcap ou pcapng) du dossier de travail : services, verdicts et actions.", file("Nom du fichier, relatif au dossier de travail (exemple : sshd_config)")),
+        ("analyze_pcap", "Analyse un fichier de capture (pcap ou pcapng) du dossier de travail : services TLS, QUIC, SSH, VPN (IPsec, WireGuard) et en clair, verdicts et actions.", file("Nom du fichier, relatif au dossier de travail (exemple : capture.pcapng)")),
         ("audit_config", "Audite un fichier de configuration nginx, Apache, sshd, HAProxy ou openssl.cnf du dossier de travail.", file("Nom du fichier, relatif au dossier de travail (exemple : sshd_config)")),
         ("get_inventory", "Renvoie l'inventaire du réseau tenu par la console PQC Radar, avec l'indice d'exposition et les actions.",
          json!({ "type": "object", "properties": {} })),

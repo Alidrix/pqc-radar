@@ -71,6 +71,11 @@ pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) ->
         (Verdict::Clear, Protocol::Ldap, _) => (Haute, "Imposer LDAPS (636) ou StartTLS : mots de passe et annuaire lisibles."),
         (Verdict::Clear, Protocol::Telnet, _) => (Haute, "Désactiver Telnet et utiliser SSH : la session entière est lisible."),
         (Verdict::Clear, ..) => (Haute, "Passer le service en HTTPS et rediriger HTTP : tout est lisible et modifiable."),
+        (Verdict::Obsolete, Protocol::Ike, _) => (Haute, "Passer en IKEv2 avec AES-GCM, un groupe d'au moins 2048 bits et ML-KEM-768 en échange additionnel."),
+        (Verdict::Unknown, Protocol::Ike, _) => (Verifier, "Si une clé prépartagée post-quantique est annoncée (PPK, RFC 8784), vérifier qu'elle est exigée des deux côtés."),
+        (Verdict::Classic, Protocol::Ike, Some(Blocker::Client)) => (Moyenne, "Mettre à jour l'initiateur du tunnel pour qu'il propose ML-KEM-768 (IKEv2, RFC 9370)."),
+        (Verdict::Classic, Protocol::Ike, _) => (Moyenne, "Ajouter ML-KEM-768 en échange additionnel sur la passerelle VPN (RFC 9370 ; strongSwan 6 : …-x25519-ke1_mlkem768)."),
+        (Verdict::Classic, Protocol::Wireguard, _) => (Moyenne, "WireGuard n'échange qu'en X25519 : ajouter une PresharedKey renouvelée. L'écoute ne peut pas voir si elle existe déjà."),
         (Verdict::Obsolete, Protocol::Ssh, _) => (Haute, "Retirer les échanges de clés SHA-1 de sshd_config."),
         (Verdict::Obsolete, ..) => (
             Haute,

@@ -28,22 +28,24 @@ fn uuid4() -> String {
 fn algorithm(name: &str) -> Value {
     let (verdict, _) = crate::algo::explain(name);
     let lower = name.to_ascii_lowercase();
-    let primitive =
-        if lower.contains("mlkem") || lower.contains("sntrup") || lower.contains("kyber") {
-            "kem"
-        } else if lower == "rsa" {
-            "pke"
-        } else if verdict == Verdict::Unknown {
-            "unknown"
-        } else {
-            "key-agree"
-        };
+    let primitive = if ["mlkem", "ml-kem", "sntrup", "kyber"]
+        .iter()
+        .any(|k| lower.contains(k))
+    {
+        "kem"
+    } else if lower == "rsa" {
+        "pke"
+    } else if verdict == Verdict::Unknown {
+        "unknown"
+    } else {
+        "key-agree"
+    };
     // Catégorie de sécurité NIST du composant post-quantique ; 0 pour un algorithme classique.
     let level = if !verdict.is_quantum_safe() {
         0
     } else if lower.contains("1024") {
         5
-    } else if lower.contains("512") && lower.starts_with("mlkem") {
+    } else if lower.contains("ml-kem-512") || lower.contains("512") && lower.starts_with("mlkem") {
         1
     } else {
         3
@@ -70,6 +72,8 @@ pub fn cyclonedx(services: &[Service], now: u64) -> Value {
         let kind = match s.protocol {
             Protocol::Tls | Protocol::Quic => "tls",
             Protocol::Ssh => "ssh",
+            Protocol::Ike => "ike",
+            Protocol::Wireguard => "other",
             Protocol::Dns | Protocol::Http => continue,
             // Messagerie, FTP, annuaire : TLS seulement après un STARTTLS réussi.
             _ if s.kex.is_some() => "tls",

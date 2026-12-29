@@ -22,7 +22,7 @@ Tant que la demande de fusion n° 1 n'est pas acceptée, ajoutez
 
 ```bash
 git clone https://github.com/Alidrix/pqc-radar && cd pqc-radar
-docker compose up -d --build                      # 10 conteneurs de test et le capteur
+docker compose up -d --build                      # 13 conteneurs de test et le capteur
 docker compose --profile test run --rm client     # une connexion de chaque sorte
 docker compose exec capteur cat /data/console.token
 ```
@@ -35,11 +35,13 @@ ssh -L 8443:127.0.0.1:8443 utilisateur@serveur
 
 puis `https://localhost:8443/#<jeton>`.
 
-Vérification automatique (reconstruit, génère le trafic, contrôle les 19 services attendus) :
+Vérification automatique (reconstruit, génère le trafic, contrôle les 22 services attendus) :
 
 ```bash
 lab/e2e.sh
 ```
+
+Les VPN d'essai demandent `/dev/net/tun` et le droit `NET_ADMIN` dans leurs conteneurs.
 
 Les serveurs de test sont volontairement faibles et publient des ports (4433 à 4436, 2201,
 2202, 8880, 4443/udp, 53535/udp, 2121, 2323, 2525, 1110, 1143, 1389) : **réseau local de confiance uniquement**, puis
@@ -54,7 +56,8 @@ docker compose build hybride
 SERVER=adresse-du-serveur docker compose --profile test run --rm --no-deps client
 ```
 
-Les connexions apparaissent sur la console du serveur, comme un vrai client du réseau.
+Les connexions apparaissent sur la console du serveur, comme un vrai client du réseau. Les trois
+VPN ne sont pas joués depuis un autre PC : leurs ports ne sont pas publiés.
 
 ## 3. Sur un vrai réseau : port miroir
 

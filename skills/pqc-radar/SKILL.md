@@ -1,6 +1,6 @@
 ---
 name: pqc-radar
-description: Diagnostiquer l'exposition d'un réseau au risque quantique et aux fuites de métadonnées avec l'outil pqc-radar. À utiliser pour savoir si un serveur, une capture réseau ou une configuration (nginx, Apache, sshd, HAProxy, openssl.cnf) est post-quantique, préparer un plan de migration PQC, produire un CBOM CycloneDX ou un rapport NIS 2, ou protéger un serveur de LLM local.
+description: Diagnostiquer l'exposition d'un réseau au risque quantique et aux fuites de métadonnées avec l'outil pqc-radar. À utiliser pour savoir si un serveur, un VPN, une capture réseau ou une configuration (nginx, Apache, sshd, HAProxy, openssl.cnf) est post-quantique, préparer un plan de migration PQC, produire un CBOM CycloneDX ou un rapport NIS 2, ou protéger un serveur de LLM local.
 ---
 
 # PQC Radar
@@ -41,6 +41,10 @@ et `inventaire.json`.
 | `inconnu` | algorithme non reconnu | à vérifier |
 
 `blocker` dit qui empêche le post-quantique : `serveur` (le client le proposait) ou `client`.
+
+VPN : `analyze` lit IKE (IPsec) et WireGuard. IKEv2 est `hybride` si ML-KEM est retenu en
+échange additionnel ; IKEv1 est `obsolete` ; WireGuard est `classique`, et une PresharedKey
+éventuelle ne se voit pas : le dire.
 
 ## Plan de migration
 
