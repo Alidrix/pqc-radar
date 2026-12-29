@@ -64,7 +64,7 @@ let observations = 0;
 let services = [];
 let filter = "";
 let selected = "";
-const history = [];
+const trend = [];
 const blips = new Map();
 
 const keyOf = (s) => `${s.protocol}|${s.server}|${s.port}|${s.protocol === "dns" ? "" : s.name ?? ""}`;
@@ -232,10 +232,10 @@ function drawSummary(summary) {
   regressions.classList.toggle("alert", summary.regressions > 0);
 
   if (index !== null) {
-    history.push(index);
-    if (history.length > 200) history.shift();
-    const points = history.map((v, i) => `${i === 0 ? "M" : "L"}${(history.length === 1 ? 0 : (i / (history.length - 1)) * 200).toFixed(1)} ${(46 - (v / 100) * 44).toFixed(1)}`);
-    $("trend-line").setAttribute("d", history.length === 1 ? `${points[0]}H200` : points.join(""));
+    trend.push(index);
+    if (trend.length > 200) trend.shift();
+    const points = trend.map((v, i) => `${i === 0 ? "M" : "L"}${(trend.length === 1 ? 0 : (i / (trend.length - 1)) * 200).toFixed(1)} ${(46 - (v / 100) * 44).toFixed(1)}`);
+    $("trend-line").setAttribute("d", trend.length === 1 ? `${points[0]}H200` : points.join(""));
   }
 }
 
@@ -520,7 +520,7 @@ function start() {
   if (fragment) {
     setToken(fragment);
     // Le jeton disparaît de la barre d'adresse et de l'historique.
-    window.history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname);
   } else {
     let stored = "";
     try {
