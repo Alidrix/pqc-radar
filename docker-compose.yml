@@ -1,0 +1,42 @@
+name: pqc-radar
+
+x-openssl: &openssl
+  build: { context: ./lab, dockerfile: openssl.Dockerfile }
+  image: pqc-radar-openssl
+
+services:
+  hybride:
+    <<: *openssl
+    command: server.sh
+    environment: { PORT: "4433", GROUP: X25519MLKEM768 }
+    ports: ["4433:4433"]
+    networks: [lab]
+
+  classique:
+    <<: *openssl
+    command: server.sh
+    environment: { PORT: "4434", GROUP: X25519 }
+    ports: ["4434:4434"]
+    networks: [lab]
+
+  capteur:
+    build: ./sensor
+    command: ["--iface", "${IFACE:-pqclab}"]
+    # Le capteur lit les interfaces de l'hôte (Linux uniquement), avec le minimum de droits.
+    network_mode: host
+    depends_on: [hybride, classique] # crée le pont pqclab avant la capture
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+
+  client:
+    <<: *openssl
+    command: client.sh
+    environment: { SERVER: "${SERVER:-}" }
+    networks: [lab]
+    profiles: [test]
+
+networks:
+  lab:
+    driver_opts:
+      com.docker.network.bridge.name: pqclab
