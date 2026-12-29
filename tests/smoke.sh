@@ -15,15 +15,15 @@ ok() { echo "OK     $1"; }
 PID=$!
 trap 'kill $PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 40); do
-  curl -skf "$BASE/api/health" >/dev/null 2>&1 && break
+  curl --noproxy "*" -skf "$BASE/api/health" >/dev/null 2>&1 && break
   sleep 0.5
 done
-curl -skf "$BASE/api/health" >/dev/null || { cat "$WORK/console.log"; exit 1; }
+curl --noproxy "*" -skf "$BASE/api/health" >/dev/null || { cat "$WORK/console.log"; exit 1; }
 ok "la console démarre"
 
 TOKEN=$(tr -d '\r\n' <"$WORK/demo/console.token")
-get() { curl -skf -H "Authorization: Bearer $TOKEN" "$BASE$1"; }
-test "$(curl -sk -o /dev/null -w '%{http_code}' "$BASE/api/state")" = 401
+get() { curl --noproxy "*" -skf -H "Authorization: Bearer $TOKEN" "$BASE$1"; }
+test "$(curl --noproxy "*" -sk -o /dev/null -w '%{http_code}' "$BASE/api/state")" = 401
 ok "sans jeton : refusé"
 sleep 2
 get /api/state | grep -q '"demo":true'

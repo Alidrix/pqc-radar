@@ -108,6 +108,9 @@ pqc-radar sensor --iface ens19 --send https://radar.intra.exemple.fr:8443 \
   --token-file capteur.token --ca cert.pem
 ```
 
+Derrière un proxy d'entreprise, le capteur suit `HTTPS_PROXY` : ajoutez le nom de la console à
+`NO_PROXY` pour une liaison directe.
+
 Le nom utilisé doit figurer dans le certificat (option `--san` de la console, **avant** son
 premier lancement ; sinon supprimer `cert.pem` et `key.pem` et redémarrer).
 
