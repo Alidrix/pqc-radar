@@ -11,7 +11,7 @@ de données, pas de service externe, pas de dépendance JavaScript dans l'interf
 |---|---|
 | `src/capture.rs` | libpcap en direct (mode promiscuité) et lecture pcap/pcapng |
 | `src/engine.rs` | liaison, IP, TCP (remise en ordre), UDP, aiguillage vers les analyseurs, budgets mémoire |
-| `src/proto/` | TLS, QUIC, SSH, DNS, HTTP : des fonctions qui lisent des octets hostiles sans jamais paniquer (tests aléatoires) |
+| `src/proto/` | TLS, QUIC, SSH, DNS, HTTP, STARTTLS et protocoles en clair : des fonctions qui lisent des octets hostiles sans jamais paniquer (tests aléatoires) |
 | `src/algo.rs` | la table des groupes TLS et des échanges de clés SSH, avec leur verdict |
 | `src/inventory.rs` | agrégation par service, régressions, persistance |
 | `src/assess.rs` | indice d'exposition et action conseillée |
@@ -31,9 +31,12 @@ de données, pas de service externe, pas de dépendance JavaScript dans l'interf
 3. UDP : les paquets QUIC « Initial » sont déchiffrés avec les clés dérivées de valeurs
    publiques (RFC 9001 et 9369) ; les fragments du `ClientHello` sont réassemblés. Aucune autre
    partie d'une connexion QUIC ou TLS n'est déchiffrable, et l'outil n'essaie pas.
-4. L'analyseur produit une **observation** : protocole, service, algorithme retenu, verdict,
+4. SMTP, IMAP, POP3, FTP et LDAP sont reconnus par leur port et leur contenu : après une
+   demande STARTTLS, la poignée de main est analysée comme en TLS ; une commande
+   d'authentification envoyée avant donne le verdict « en clair ».
+5. L'analyseur produit une **observation** : protocole, service, algorithme retenu, verdict,
    et qui bloque.
-5. L'inventaire remplace l'adresse du client par une empreinte à clé aléatoire (perdue à
+6. L'inventaire remplace l'adresse du client par une empreinte à clé aléatoire (perdue à
    l'arrêt), puis agrège par service.
 
 ## Verdicts

@@ -84,7 +84,7 @@ pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) ->
         }
         (Verdict::Classic, _, Some(Blocker::Serveur)) => (
             Moyenne,
-            "Côté serveur : activer X25519MLKEM768 (OpenSSL 3.5+) ou placer le bouclier PQC Radar devant le service.",
+            "Côté serveur : activer TLS 1.3 et X25519MLKEM768 (OpenSSL 3.5+) ou placer le bouclier PQC Radar devant le service.",
         ),
         (Verdict::Classic, _, Some(Blocker::Client)) => (
             Moyenne,

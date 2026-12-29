@@ -19,7 +19,7 @@ Il faut Docker Engine et Compose v2.
 
 ```bash
 git clone https://github.com/Alidrix/pqc-radar && cd pqc-radar
-docker compose up -d --build                      # 9 services de test et le capteur
+docker compose up -d --build                      # 10 conteneurs de test et le capteur
 docker compose --profile test run --rm client     # une connexion de chaque sorte
 docker compose exec capteur cat /data/console.token
 ```
@@ -32,14 +32,14 @@ ssh -L 8443:127.0.0.1:8443 utilisateur@serveur
 
 puis `https://localhost:8443/#<jeton>`.
 
-Vérification automatique (reconstruit, génère le trafic, contrôle les 11 services attendus) :
+Vérification automatique (reconstruit, génère le trafic, contrôle les 19 services attendus) :
 
 ```bash
 lab/e2e.sh
 ```
 
 Les serveurs de test sont volontairement faibles et publient des ports (4433 à 4436, 2201,
-2202, 4443/udp, 53535/udp) : **réseau local de confiance uniquement**, puis
+2202, 4443/udp, 53535/udp, 2121, 2323, 2525, 1110, 1143, 1389) : **réseau local de confiance uniquement**, puis
 `docker compose down -v`.
 
 ### Trafic depuis le PC Windows 11 (WSL)

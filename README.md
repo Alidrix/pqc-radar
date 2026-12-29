@@ -16,7 +16,8 @@ dit service par service ce qui est protégé, ce qui ne l'est pas, et qui doit a
 
 | | |
 |---|---|
-| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH, DNS et HTTP en clair ; en direct ou depuis un fichier |
+| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH ; STARTTLS (SMTP, IMAP, POP3, FTP, LDAP) ; en direct ou depuis un fichier |
+| **Débusquer** | ce qui passe en clair : DNS, HTTP, mots de passe FTP, POP3, IMAP, SMTP, LDAP, sessions Telnet |
 | **Juger** | post-quantique, hybride, classique, obsolète, en clair ; blocage côté client ou serveur ; régressions |
 | **Vérifier** | sonde TLS et SSH (vos serveurs et ceux de vos fournisseurs), audit de nginx, Apache, sshd, HAProxy, OpenSSL |
 | **Montrer** | console « HUD » pensée pour les écrans OLED transparents, rapports direction et technique (NIS 2), CBOM CycloneDX 1.6 |
@@ -29,7 +30,7 @@ dit service par service ce qui est protégé, ce qui ne l'est pas, et qui doit a
 # Interface avec des données fictives
 docker build -t pqc-radar . && docker run --rm -p 127.0.0.1:8443:8443 pqc-radar
 
-# Laboratoire réel : 9 services de test, le capteur, puis le trafic
+# Laboratoire réel : 10 conteneurs de test, le capteur, puis le trafic
 docker compose up -d --build
 docker compose --profile test run --rm client
 docker compose exec capteur cat /data/console.token   # https://localhost:8443/#<jeton>
@@ -49,6 +50,10 @@ pqc-radar shield --inference-only --upstream http://127.0.0.1:11434
 
 Guide complet, dont Ubuntu Server 22.04 et Windows 11 avec WSL :
 [docs/deploiement.md](docs/deploiement.md).
+
+Exemples de rapports produits sur le laboratoire :
+[synthèse pour la direction](docs/captures/rapport-direction.png),
+[annexe technique](docs/captures/rapport-technique.png).
 
 ## Dans une entreprise
 
@@ -88,7 +93,8 @@ Guide complet, dont Ubuntu Server 22.04 et Windows 11 avec WSL :
 ## Limites à connaître
 
 - L'écoute passive ne voit ni les certificats TLS 1.3 ni ce qu'un service n'a pas échangé.
-- Pas encore de DoT, DoH, ECH, STARTTLS ni IKEv2.
+- Pas encore de DoT, DoH, ECH, IKEv2 ni RDP.
+- La messagerie, FTP, LDAP et Telnet ne sont reconnus que sur leurs ports habituels.
 - Les certificats ne sont lus que par la sonde, qui ne vérifie pas la chaîne de confiance.
 - L'outil réduit l'exposition ; il n'anonymise pas (les adresses et les volumes restent
   visibles sur le réseau).

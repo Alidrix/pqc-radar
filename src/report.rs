@@ -123,6 +123,14 @@ pub fn direction(services: &[Service], now: u64) -> String {
         );
     }
     body.push_str("</table>");
+    // Ne jamais laisser croire que la liste est complète.
+    let rest = exposed.saturating_sub(5);
+    if rest > 0 {
+        let _ = write!(
+            body,
+            "<p>Et {rest} autre(s) service(s) à traiter : voir l'annexe technique.</p>"
+        );
+    }
     page(
         "Synthèse pour la direction",
         &format!("Établie le {}", &iso8601(now)[..10]),

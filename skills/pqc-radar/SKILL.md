@@ -37,7 +37,7 @@ et `inventaire.json`.
 | `post-quantique`, `hybride` | l'échange de clés résiste à un ordinateur quantique | aucune action |
 | `classique` | sûr aujourd'hui, déchiffrable plus tard si le trafic est enregistré | à planifier |
 | `obsolete` | TLS antérieur à 1.2, échange RSA ou SHA-1 | haute |
-| `clair` | HTTP ou DNS lisibles dès maintenant | haute |
+| `clair` | HTTP, DNS, ou mot de passe FTP, POP3, IMAP, SMTP, LDAP, Telnet lisible dès maintenant | haute |
 | `inconnu` | algorithme non reconnu | à vérifier |
 
 `blocker` dit qui empêche le post-quantique : `serveur` (le client le proposait) ou `client`.
