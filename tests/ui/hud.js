@@ -121,17 +121,29 @@ async function blackShare(page) {
       })
       .map((t) => t.textContent);
   });
+  const colliding = () => page.evaluate(() => {
+    const labels = [...document.querySelectorAll("#radar .blip text")].filter((t) => t.textContent);
+    const boxes = labels.map((t) => [t.textContent, t.getBoundingClientRect()]);
+    // Les rectangles du navigateur comptent les jambages : deux pixels de marge.
+    return boxes.flatMap(([a, p], i) => boxes.slice(i + 1)
+      .filter(([, q]) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 2 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 2)
+      .map(([b]) => `${a}/${b}`));
+  });
   for (const [name, width, height] of [["1280", 1280, 720], ["portable", 1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(600);
     check(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), `${width}×${height} sans défilement`);
     const outside = await overflowing();
     check(outside.length === 0, `${width}×${height} étiquettes dans le radar ${outside.join(", ")}`);
+    const crossed = await colliding();
+    check(crossed.length === 0, `${width}×${height} étiquettes sans chevauchement ${crossed.join(", ")}`);
     await page.screenshot({ path: path.join(out, `hud-${name}.png`) });
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(600);
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "téléphone sans défilement horizontal");
+  const crowded = await colliding();
+  check(crowded.length === 0, `téléphone, étiquettes sans chevauchement ${crowded.join(", ")}`);
   await page.screenshot({ path: path.join(out, "hud-mobile.png"), fullPage: true });
 
   // La sonde refusée répond 400 : seule erreur attendue en console.

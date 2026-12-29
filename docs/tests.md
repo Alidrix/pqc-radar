@@ -10,7 +10,7 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 | Tests unitaires et d'API | 68 + 8 + 1 + 3 (échanges VPN réels enregistrés) : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
 | Essai réel du programme (`tests/smoke.sh`) | la console démarre, refuse sans jeton, rend rapports et CBOM, se sonde en hybride ; analyse d'une capture ; audit | CI : Linux, **Windows** |
 | Serveur MCP avec le client officiel | initialisation, 6 outils, appels, refus d'un fichier hors dossier et d'une cible interdite | CI : Linux, Windows |
-| Console dans un navigateur (`tests/ui/hud.js`) | 29 contrôles : jeton, radar, détail, filtres, exports, clavier, étiquettes, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
+| Console dans un navigateur (`tests/ui/hud.js`) | 32 contrôles : jeton, radar, détail, filtres, exports, clavier, étiquettes, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
 | Laboratoire (`lab/e2e.sh`) | vrais clients contre vrais serveurs, capture sur le pont : 22 services, 22 attendus (dont deux passerelles strongSwan et un WireGuard), aucune connexion vue d'un seul côté | CI : Linux |
 
 ## Faits à la main

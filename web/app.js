@@ -221,12 +221,15 @@ function drawRadar() {
     let spot;
     if (labelled.length < limit && (!filter || filter === v.group)) {
       const sides = x > 250 ? [-1, 1] : [1, -1];
-      const width = name.length * 9.5;
+      // Taille réelle : la police change avec l'écran.
+      text.textContent = name;
+      const width = text.getComputedTextLength() || name.length * 9.5;
+      const tall = Math.max(14, parseFloat(getComputedStyle(text).fontSize) * 0.65 || 14);
       /** @type {[number, number, string][]} */
-      const spots = [...sides.map((w) => /** @type {[number, number, string]} */ ([20 * w, 0, w < 0 ? "end" : "start"])), [0, -28, "middle"], [0, 28, "middle"]];
+      const spots = [...sides.map((w) => /** @type {[number, number, string]} */ ([20 * w, 0, w < 0 ? "end" : "start"])), [0, -2 * tall, "middle"], [0, 2 * tall, "middle"]];
       for (const [dx, dy, anchor] of spots) {
         const left = x + dx - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
-        const box = [left, y + dy - 14, left + width, y + dy + 14];
+        const box = [left, y + dy - tall, left + width, y + dy + tall];
         if (box[0] >= -reach && box[2] <= reach && labelled.every((o) => apart(box, o)) && points.every((o, j) => j === i || apart(box, o))) {
           labelled.push(box);
           spot = [dx, dy, anchor];
