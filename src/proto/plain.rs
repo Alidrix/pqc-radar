@@ -1,4 +1,4 @@
-//! Messagerie, transfert de fichiers, annuaire, Telnet, PostgreSQL, RDP : des protocoles qui
+//! Messagerie, transfert de fichiers, annuaire, Telnet, PostgreSQL, MySQL, RDP : des protocoles qui
 //! commencent en clair et passent parfois en TLS en cours de route (STARTTLS), parfois jamais. Ils sont reconnus par le
 //! port du serveur et par leur contenu. Aucun identifiant ni contenu n'est retenu : seulement
 //! « chiffré à partir d'ici » ou « envoyé en clair ».
@@ -15,6 +15,7 @@ pub enum App {
     Ldap,
     Telnet,
     Postgres,
+    Mysql,
     Rdp,
 }
 
@@ -27,6 +28,7 @@ impl App {
             110 => Some(App::Pop3),
             143 => Some(App::Imap),
             389 => Some(App::Ldap),
+            3306 => Some(App::Mysql),
             3389 => Some(App::Rdp),
             5432 => Some(App::Postgres),
             _ => None,
@@ -42,6 +44,7 @@ impl App {
             App::Ldap => Protocol::Ldap,
             App::Telnet => Protocol::Telnet,
             App::Postgres => Protocol::Postgres,
+            App::Mysql => Protocol::Mysql,
             App::Rdp => Protocol::Rdp,
         }
     }
@@ -84,6 +87,7 @@ pub fn starts_as_client(app: App, data: &[u8]) -> bool {
                 || data.starts_with(&GSS_REQUEST)
                 || startup_message(data)
         }
+        App::Mysql => mysql_login(data).is_some(),
         App::Rdp => x224(data).is_some_and(|(kind, _, _)| kind == X224_REQUEST),
     }
 }
@@ -98,6 +102,8 @@ pub fn starts_as_server(app: App, data: &[u8]) -> bool {
         // Seul le sens client compte pour Telnet.
         App::Telnet => false,
         App::Postgres => matches!(data.first(), Some(b'S' | b'N')),
+        // Salutation du serveur : premier paquet, protocole version 10.
+        App::Mysql => data.get(3..5) == Some(&[0, 10]),
         App::Rdp => x224(data).is_some_and(|(kind, _, _)| kind == X224_CONFIRM),
     }
 }
@@ -108,6 +114,7 @@ pub fn client(app: App, data: &[u8]) -> Client<'_> {
         App::Telnet if data.is_empty() => Client::Wait,
         App::Telnet => Client::Clear,
         App::Postgres => postgres_client(data),
+        App::Mysql => mysql_client(data),
         App::Rdp => rdp_client(data),
         _ => text_client(app, data),
     }
@@ -131,7 +138,7 @@ fn text_client(app: App, data: &[u8]) -> Client<'_> {
                 is(0, "AUTH") && (is(1, "TLS") || is(1, "SSL")),
                 is(0, "USER"),
             ),
-            App::Ldap | App::Telnet | App::Postgres | App::Rdp => (false, false),
+            App::Ldap | App::Telnet | App::Postgres | App::Mysql | App::Rdp => (false, false),
         };
         if upgrade {
             return Client::Upgrade(rest);
@@ -156,6 +163,10 @@ pub fn server_tls(app: App, data: &[u8]) -> Option<&[u8]> {
         // Un octet de réponse (« S » ou « N ») précède la poignée de main.
         let at = data.iter().position(|&b| !matches!(b, b'S' | b'N'))?;
         return (at > 0 && data[at..].starts_with(&[0x16, 0x03])).then(|| &data[at..]);
+    }
+    if app == App::Mysql {
+        let rest = data.get(4 + mysql_length(data)?..)?;
+        return rest.starts_with(&[0x16, 0x03]).then_some(rest);
     }
     if app == App::Rdp {
         let (_, _, rest) = x224(data)?;
@@ -188,6 +199,40 @@ fn postgres_client(data: &[u8]) -> Client<'_> {
         Client::Clear
     } else {
         Client::Wait
+    }
+}
+
+/// Longueur d'un paquet MySQL : trois octets, poids faible en tête.
+fn mysql_length(data: &[u8]) -> Option<usize> {
+    let &[a, b, c] = data.get(..3)? else {
+        return None;
+    };
+    Some(usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16)
+}
+
+const CLIENT_SSL: u32 = 0x0800;
+const PROTOCOL_41: u32 = 0x0200;
+
+/// Première réponse d'un client MySQL ou MariaDB : la longueur annoncée et ses capacités.
+fn mysql_login(data: &[u8]) -> Option<(usize, u32)> {
+    let capabilities = u32::from_le_bytes(data.get(4..8)?.try_into().ok()?);
+    (data[3] == 1 && capabilities & PROTOCOL_41 != 0).then_some((mysql_length(data)?, capabilities))
+}
+
+fn mysql_client(data: &[u8]) -> Client<'_> {
+    match mysql_login(data) {
+        // Demande de TLS : 32 octets, puis la poignée de main.
+        Some((32, capabilities)) if capabilities & CLIENT_SSL != 0 => match data.get(36..) {
+            Some(rest) if rest.first() == Some(&0x16) => Client::Upgrade(rest),
+            _ => Client::Wait,
+        },
+        // Sans TLS, le nom d'utilisateur et les requêtes suivent en clair : rien n'en est retenu.
+        Some((length, capabilities))
+            if capabilities & CLIENT_SSL == 0 && length > 32 && data.len() >= 4 + length =>
+        {
+            Client::Clear
+        }
+        _ => Client::Wait,
     }
 }
 
@@ -383,7 +428,7 @@ mod tests {
     proptest! {
         #[test]
         fn arbitrary_bytes_never_panic(data in proptest::collection::vec(any::<u8>(), 0..600)) {
-            for app in [App::Smtp, App::Imap, App::Pop3, App::Ftp, App::Ldap, App::Telnet, App::Postgres, App::Rdp] {
+            for app in [App::Smtp, App::Imap, App::Pop3, App::Ftp, App::Ldap, App::Telnet, App::Postgres, App::Mysql, App::Rdp] {
                 let _ = client(app, &data);
                 let _ = server_tls(app, &data);
                 let _ = starts_as_client(app, &data);

@@ -18,7 +18,7 @@ qui est protégé, comment, et ce qui ne l'est pas. Aucun audit externe n'a ét�
 |---|---|
 | poignées de main TLS, QUIC, SSH | algorithme, version, nom du serveur (SNI), adresse et port **du serveur** |
 | négociations IKE et WireGuard | méthode d'échange de clés, adresse et port de la passerelle ; les identités sont chiffrées |
-| messagerie, FTP, LDAP, Telnet, PostgreSQL, RDP | le seul fait qu'une connexion est en clair ou chiffrée : **jamais l'identifiant, le mot de passe ni les requêtes** (le nom d'utilisateur d'une demande RDP est sauté) |
+| messagerie, FTP, LDAP, Telnet, PostgreSQL, MySQL, RDP | le seul fait qu'une connexion est en clair ou chiffrée : **jamais l'identifiant, le mot de passe ni les requêtes** (le nom d'utilisateur d'une demande RDP est sauté) |
 | requêtes DNS en clair | le nom demandé, comme échantillon (20 par service) |
 | requêtes HTTP en clair | l'en-tête `Host` seulement : ni chemin, ni corps, ni cookie |
 | adresses des clients | remplacées par une empreinte à clé aléatoire, jamais écrites |

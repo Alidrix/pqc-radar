@@ -1,4 +1,4 @@
-//! Échanges réels enregistrés : PostgreSQL 18, puis xrdp et FreeRDP (Ubuntu 26.04).
+//! Échanges réels enregistrés : PostgreSQL 18, MariaDB 11.8, xrdp et FreeRDP (Ubuntu 26.04).
 
 use pqc_radar::capture::analyze_file;
 use pqc_radar::model::{Observation, Protocol, Verdict};
@@ -40,6 +40,18 @@ fn postgresql() {
     check(
         "postgres-hybride.pcap",
         Postgres,
+        Verdict::Hybrid,
+        Some("X25519MLKEM768"),
+    );
+}
+
+#[test]
+fn mariadb() {
+    use Protocol::Mysql;
+    check("mysql-clair.pcap", Mysql, Verdict::Clear, None);
+    check(
+        "mysql-tls.pcap",
+        Mysql,
         Verdict::Hybrid,
         Some("X25519MLKEM768"),
     );

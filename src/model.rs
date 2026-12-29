@@ -60,6 +60,7 @@ pub enum Protocol {
     Ldap,
     Telnet,
     Postgres,
+    Mysql,
     Rdp,
     /// IKE, la négociation d'IPsec.
     Ike,
@@ -81,6 +82,7 @@ impl Protocol {
             Protocol::Ldap => "LDAP",
             Protocol::Telnet => "Telnet",
             Protocol::Postgres => "PostgreSQL",
+            Protocol::Mysql => "MySQL",
             Protocol::Rdp => "RDP",
             Protocol::Ike => "IPsec",
             Protocol::Wireguard => "WireGuard",

@@ -5,13 +5,13 @@ confirment le besoin. Sinon, ils la réécrivent.
 
 ## 0.2 — fait
 
-Capture et analyse TLS, QUIC, SSH, IKE, WireGuard, STARTTLS, PostgreSQL, RDP, DNS, HTTP et protocoles en clair ; sondes ; audit ; CBOM ; rapports ; console HUD ;
+Capture et analyse TLS, QUIC, SSH, IKE, WireGuard, STARTTLS, PostgreSQL, MySQL, RDP, DNS, HTTP et protocoles en clair ; sondes ; audit ; CBOM ; rapports ; console HUD ;
 capteur distant ; MCP, skill, agent LLM local ; bouclier ; laboratoire et intégration continue.
 
 ## 0.3 — éprouver sur le terrain
 
 - essai sur un vrai port miroir, mesure des paquets perdus et des connexions manquées ;
-- ECH ; nommer DoT et DoH ; MySQL avec TLS négocié ; OpenVPN ; RDP sur UDP ;
+- ECH ; nommer DoT et DoH ; OpenVPN ; RDP sur UDP ;
 - certificats TLS 1.2 observés passivement ;
 - un jeton par capteur, nom du site sur chaque service ;
 - paquets `.deb`, binaires signés, SBOM du projet ;

@@ -16,7 +16,7 @@ dit service par service ce qui est protégé, ce qui ne l'est pas, et qui doit a
 
 | | |
 |---|---|
-| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH ; VPN IPsec (IKE) et WireGuard ; STARTTLS (SMTP, IMAP, POP3, FTP, LDAP), PostgreSQL et RDP ; en direct ou depuis un fichier |
+| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH ; VPN IPsec (IKE) et WireGuard ; STARTTLS (SMTP, IMAP, POP3, FTP, LDAP), PostgreSQL, MySQL et RDP ; en direct ou depuis un fichier |
 | **Débusquer** | ce qui passe en clair : DNS, HTTP, mots de passe FTP, POP3, IMAP, SMTP, LDAP, sessions Telnet |
 | **Juger** | post-quantique, hybride, classique, obsolète, en clair ; blocage côté client ou serveur ; régressions |
 | **Vérifier** | sonde TLS et SSH (vos serveurs et ceux de vos fournisseurs), audit de nginx, Apache, sshd, HAProxy, OpenSSL |
@@ -93,7 +93,7 @@ Exemples de rapports produits sur le laboratoire :
 ## Limites à connaître
 
 - L'écoute passive ne voit ni les certificats TLS 1.3 ni ce qu'un service n'a pas échangé.
-- Pas encore d'ECH, de MySQL ni d'OpenVPN. DoT et DoH apparaissent comme du TLS, sans être nommés.
+- Pas encore d'ECH ni d'OpenVPN. DoT et DoH apparaissent comme du TLS, sans être nommés.
 - RDP : seul le transport TCP est suivi ; vérifié avec xrdp, pas avec un serveur Windows.
 - VPN : la clé prépartagée de WireGuard ne se voit pas sur le réseau ; une PPK IPsec est
   annoncée mais son usage ne se vérifie pas. ML-KEM dans IKEv2 est encore un brouillon IETF.
