@@ -247,7 +247,21 @@ impl Live {
     ) -> Result<()> {
         let mut engine = Engine::default();
         let mut reported = 0;
+        // Paquets perdus faute de temps : des services peuvent alors manquer, il faut le dire.
+        let (mut checked, mut warn_from) = (std::time::Instant::now(), 1u32);
         loop {
+            if checked.elapsed().as_secs() >= 10 {
+                checked = std::time::Instant::now();
+                if let Ok(s) = self.capture.stats() {
+                    if s.dropped >= warn_from {
+                        eprintln!(
+                            "attention : {} paquet(s) perdu(s) par la capture, l'inventaire peut être incomplet (machine trop chargée)",
+                            s.dropped
+                        );
+                        warn_from = s.dropped.saturating_mul(10);
+                    }
+                }
+            }
             if engine.one_sided > reported {
                 half_seen(engine.one_sided - reported);
                 reported = engine.one_sided;

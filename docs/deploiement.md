@@ -139,6 +139,7 @@ Voir [integrations/local-llm](../integrations/local-llm/README.md).
 | `Operation not permitted` à la capture | il manque `NET_RAW` (ou `sudo`) |
 | console vide | mauvaise interface, ou port miroir absent ; vérifier avec `sudo tcpdump -ni ens19 -c 5` |
 | « connexion(s) vue(s) d'un seul côté » | le port miroir ne copie qu'un sens (mettre réception **et** émission), routage asymétrique, ou capteur placé à un point de traduction d'adresses (NAT) |
+| « paquet(s) perdu(s) par la capture » | le capteur ne suit pas le débit : lui réserver un cœur, ou ne lui envoyer que les réseaux à inventorier |
 | `jeton requis` | ouvrir l'adresse complète avec `#<jeton>`, ou coller le jeton dans le formulaire |
 | le capteur distant échoue sur le certificat | le nom de la console n'est pas dans `--san` |
 | client refusé par le bouclier | client sans `X25519MLKEM768` (OpenSSL < 3.5) : le mettre à jour, ou `--allow-classic` |
