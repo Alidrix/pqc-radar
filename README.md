@@ -97,7 +97,8 @@ Exemples de rapports produits sur le laboratoire :
 - RDP : seul le transport TCP est suivi ; vérifié avec xrdp, pas avec un serveur Windows.
 - VPN : la clé prépartagée de WireGuard ne se voit pas sur le réseau ; une PPK IPsec est
   annoncée mais son usage ne se vérifie pas. ML-KEM dans IKEv2 est encore un brouillon IETF.
-- La messagerie, FTP, LDAP et Telnet ne sont reconnus que sur leurs ports habituels.
+- La messagerie, FTP, LDAP, Telnet, les bases de données et RDP ne sont reconnus que sur leurs
+  ports habituels ; TLS, QUIC et SSH le sont sur n'importe quel port.
 - Les certificats ne sont lus que par la sonde, qui ne vérifie pas la chaîne de confiance.
 - L'outil réduit l'exposition ; il n'anonymise pas (les adresses et les volumes restent
   visibles sur le réseau).

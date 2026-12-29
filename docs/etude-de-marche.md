@@ -115,6 +115,10 @@ fermer, sans qu'une donnée ne sorte. »
 | Un binaire, installation en une commande | binaire unique fait ; paquets et installeur à faire |
 | Rapports en français reliés à NIS 2 | fait, à faire relire par un juriste |
 
+La couverture dépasse le web et SSH (VPN IPsec et WireGuard, messagerie, annuaire, bases de
+données, bureau à distance). Je n'ai pas comparé ce point chez les concurrents : ne pas en faire un
+argument avant de l'avoir vérifié.
+
 Aucun de ces points n'est à lui seul une barrière. La valeur, si elle existe, est dans
 l'assemblage et dans la simplicité : c'est ce qu'il faut vérifier auprès de clients.
 
