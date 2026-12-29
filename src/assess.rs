@@ -77,7 +77,7 @@ pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) ->
             "Désactiver TLS antérieur à 1.2 et les suites à échange de clés RSA (aucune confidentialité persistante).",
         ),
         (Verdict::Classic, Protocol::Ssh, Some(Blocker::Client)) => {
-            (Moyenne, "Mettre à jour les clients SSH (OpenSSH 9.9 ou plus récent).")
+            (Moyenne, "Mettre à jour les clients SSH (OpenSSH 9.9 ou plus récent) et vérifier l'ordre de leurs KexAlgorithms.")
         }
         (Verdict::Classic, Protocol::Ssh, _) => {
             (Moyenne, "Mettre à jour le serveur SSH (OpenSSH 9.9+ : mlkem768x25519-sha256) et vérifier KexAlgorithms.")

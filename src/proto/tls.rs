@@ -41,6 +41,9 @@ pub fn looks_like_tls(stream: &[u8]) -> bool {
 
 /// Analyse le début d'un flux TCP. `None` tant qu'il manque des octets.
 /// Avec `last_chance`, rend ce qui est déjà connu (fin de connexion ou tampon plein).
+///
+/// Les messages sont rassemblés puis lus une seule fois : relire à chaque enregistrement coûtait
+/// un temps quadratique, qu'un flux de minuscules enregistrements suffisait à exploiter.
 pub fn parse_records(stream: &[u8], last_chance: bool) -> Option<Hello> {
     let mut records = Reader(stream);
     let mut handshake = Vec::new();
@@ -49,21 +52,20 @@ pub fn parse_records(stream: &[u8], last_chance: bool) -> Option<Hello> {
             records.u16()?;
             Some((k, records.vec16()?))
         }) else {
-            return if last_chance {
-                parse_messages(&handshake, true)
-            } else {
-                None
-            };
+            return parse_messages(&handshake, last_chance);
         };
         match kind {
             HANDSHAKE => handshake.extend_from_slice(body),
-            // ChangeCipherSpec après un HelloRetryRequest : on continue.
-            20 => continue,
+            // ChangeCipherSpec : ce qui suit est chiffré. Après un ServerHello TLS 1.2 (reprise de
+            // session), tout est dit ; après un HelloRetryRequest, la réponse reste à venir.
+            20 => {
+                if let Some(hello) = parse_messages(&handshake, true) {
+                    return Some(hello);
+                }
+                handshake.clear();
+            }
             // Alerte ou données applicatives : rien d'autre ne viendra en clair.
             _ => return parse_messages(&handshake, true),
-        }
-        if let Some(hello) = parse_messages(&handshake, false) {
-            return Some(hello);
         }
     }
 }
@@ -299,6 +301,52 @@ mod tests {
             panic!()
         };
         assert_eq!(s.group, None);
+    }
+
+    #[test]
+    fn resumed_tls12_session_is_reported_without_waiting_for_the_end() {
+        let mut stream = build::record(&build::server_hello(0x0303, 0xc02f, None));
+        stream.extend([20, 3, 3, 0, 1, 1]);
+        // Finished chiffré : illisible, et à ne surtout pas interpréter.
+        stream.extend([22, 3, 3, 0, 8, 12, 0, 0, 4, 3, 0, 29, 0]);
+        let Some(Hello::Server(s)) = parse_records(&stream, false) else {
+            panic!()
+        };
+        assert_eq!((s.version, s.group), (0x0303, None));
+    }
+
+    #[test]
+    fn hello_retry_request_is_followed_to_the_real_answer() {
+        let mut retry = build::server_hello(0x0304, 0x1301, Some(29));
+        retry[6..38].copy_from_slice(&HRR_RANDOM);
+        let mut stream = build::record(&retry);
+        stream.extend([20, 3, 3, 0, 1, 1]);
+        assert_eq!(parse_records(&stream, false), None);
+        stream.extend(build::record(&build::server_hello(
+            0x0304,
+            0x1301,
+            Some(4588),
+        )));
+        let Some(Hello::Server(s)) = parse_records(&stream, false) else {
+            panic!()
+        };
+        assert_eq!(s.group, Some(4588));
+    }
+
+    /// Un flux forgé d'enregistrements minuscules doit rester sans effet sur le temps de calcul.
+    #[test]
+    fn tiny_records_cost_linear_time() {
+        let stream: Vec<u8> = [22u8, 3, 3, 0, 1, 0].repeat(65536 / 6);
+        let started = std::time::Instant::now();
+        for end in (1460..stream.len()).step_by(1460) {
+            assert_eq!(parse_records(&stream[..end], false), None);
+        }
+        // Quelques millisecondes aujourd'hui ; près de cinq secondes avec l'ancienne lecture.
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

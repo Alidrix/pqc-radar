@@ -733,12 +733,15 @@ fn ssh_observation(conn: &Connection, ts: u64) -> Option<Observation> {
     };
     let chosen = ssh::negotiate(ck, sk)?;
     let verdict = algo::ssh_verdict(chosen)?;
+    // En SSH, c'est l'ordre du client qui décide : le serveur n'est en cause que s'il ne connaît
+    // aucun des échanges post-quantiques proposés.
     let blocker = (!verdict.is_quantum_safe()).then(|| {
-        if ck
+        let mut offered = ck
             .kex
             .iter()
-            .any(|k| algo::ssh_verdict(k).is_some_and(Verdict::is_quantum_safe))
-        {
+            .filter(|k| algo::ssh_verdict(k).is_some_and(Verdict::is_quantum_safe))
+            .peekable();
+        if offered.peek().is_some() && !offered.any(|k| sk.kex.contains(k)) {
             Blocker::Serveur
         } else {
             Blocker::Client
@@ -1038,6 +1041,21 @@ mod tests {
         // Même sans SYN-ACK observé, une fermeture venue du serveur suffit.
         let reset = net.server_reset();
         assert_eq!(count(&[both[0].clone(), both[2].clone(), reset]), 0);
+    }
+
+    #[test]
+    fn ssh_client_preference_is_not_blamed_on_the_server() {
+        let client = ssh::build(
+            "SSH-2.0-OpenSSH_10.0",
+            &["curve25519-sha256", "mlkem768x25519-sha256"],
+        );
+        let server = ssh::build(
+            "SSH-2.0-OpenSSH_10.0",
+            &["mlkem768x25519-sha256", "curve25519-sha256"],
+        );
+        let out = exchange(C, "10.0.0.2:22", &[(true, &client), (false, &server)]);
+        assert_eq!(out[0].verdict, Verdict::Classic);
+        assert_eq!(out[0].blocker, Some(Blocker::Client));
     }
 
     #[test]

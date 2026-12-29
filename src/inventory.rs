@@ -23,8 +23,14 @@ struct Key {
     name: Option<String>,
 }
 
-/// Verdict, blocage, échange de clés et version d'une connexion récente.
-type Recent = (Verdict, Option<Blocker>, Option<String>, Option<String>);
+/// Verdict, blocage, échange de clés, version et suite d'une connexion récente.
+type Recent = (
+    Verdict,
+    Option<Blocker>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Service {
@@ -180,8 +186,13 @@ impl Inventory {
         if s.recent.len() == RECENT {
             s.recent.pop_front();
         }
-        s.recent
-            .push_back((o.verdict, o.blocker, o.kex.clone(), o.version.clone()));
+        s.recent.push_back((
+            o.verdict,
+            o.blocker,
+            o.kex.clone(),
+            o.version.clone(),
+            o.cipher.clone(),
+        ));
         // Le service affiche la connexion récente la plus défavorable ; à égalité, la plus récente.
         // Un blocage côté serveur prime, car c'est lui que l'équipe peut corriger.
         let worst = s
@@ -189,9 +200,14 @@ impl Inventory {
             .iter()
             .max_by_key(|(v, b, ..)| (*v, *b == Some(Blocker::Serveur)))
             .expect("au moins un élément");
-        (s.verdict, s.blocker, s.kex, s.version) =
-            (worst.0, worst.1, worst.2.clone(), worst.3.clone());
-        s.cipher = o.cipher.clone().or(s.cipher.take());
+        // Tout vient de la même connexion : jamais la version de l'une avec la suite d'une autre.
+        (s.verdict, s.blocker, s.kex, s.version, s.cipher) = (
+            worst.0,
+            worst.1,
+            worst.2.clone(),
+            worst.3.clone(),
+            worst.4.clone(),
+        );
 
         self.seq += 1;
         if self.events.len() == MAX_EVENTS {

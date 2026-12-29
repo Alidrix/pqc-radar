@@ -20,6 +20,8 @@ groups! {
     4587, "SecP256r1MLKEM768", Hybrid;
     4589, "SecP384r1MLKEM1024", Hybrid;
     25497, "X25519Kyber768Draft00", Hybrid;
+    25498, "SecP256r1Kyber768Draft00", Hybrid;
+    4590, "curveSM2MLKEM768", Hybrid;
     512, "MLKEM512", PostQuantum;
     513, "MLKEM768", PostQuantum;
     514, "MLKEM1024", PostQuantum;
@@ -36,6 +38,13 @@ groups! {
     19, "secp192r1", Obsolete;
     21, "secp224r1", Obsolete;
     22, "secp256k1", Classic;
+    26, "brainpoolP256r1", Classic;
+    27, "brainpoolP384r1", Classic;
+    28, "brainpoolP512r1", Classic;
+    31, "brainpoolP256r1tls13", Classic;
+    32, "brainpoolP384r1tls13", Classic;
+    33, "brainpoolP512r1tls13", Classic;
+    41, "curveSM2", Classic;
 }
 
 pub fn group(id: u16) -> Option<&'static Group> {
@@ -66,6 +75,7 @@ pub fn ssh_verdict(name: &str) -> Option<Verdict> {
     } else if base == "diffie-hellman-group1-sha1"
         || base == "diffie-hellman-group-exchange-sha1"
         || base == "diffie-hellman-group14-sha1"
+        || base == "rsa1024-sha1"
         || base.starts_with("gss-group1-")
     {
         Verdict::Obsolete
@@ -103,10 +113,28 @@ pub fn cipher_name(id: u16) -> String {
 
 /// Suites à échange de clés RSA : aucune confidentialité persistante, une clé volée suffit.
 pub fn is_rsa_key_exchange(suite: u16) -> bool {
+    // Registre IANA : les suites TLS_RSA_* seulement. Dans la plage CCM, les TLS_DHE_RSA_*
+    // (0xc09e, 0xc09f, 0xc0a2, 0xc0a3) sont intercalées et ne doivent pas être comptées.
     matches!(
         suite,
-        0x0004 | 0x0005 | 0x000a | 0x002f | 0x0035 | 0x003c | 0x003d | 0x009c | 0x009d | 0xc09c
-            ..=0xc0a3
+        0x0001..=0x000a
+            | 0x002f
+            | 0x0035
+            | 0x003b..=0x003d
+            | 0x0041
+            | 0x0084
+            | 0x009c
+            | 0x009d
+            | 0x00ba
+            | 0x00c0
+            | 0xc050
+            | 0xc051
+            | 0xc07a
+            | 0xc07b
+            | 0xc09c
+            | 0xc09d
+            | 0xc0a0
+            | 0xc0a1
     )
 }
 
@@ -157,6 +185,12 @@ mod tests {
             Some(Verdict::Obsolete)
         );
         assert_eq!(ssh_verdict("kex-strict-c-v00@openssh.com"), None);
+        assert_eq!(group_verdict(31), Verdict::Classic);
+        // TLS_RSA_* : échange RSA. TLS_DHE_RSA_* de la même plage : échange éphémère.
+        assert!([0x000a, 0x009c, 0xc09c, 0xc0a1].map(is_rsa_key_exchange) == [true; 4]);
+        assert!(
+            [0x009e, 0xc09e, 0xc09f, 0xc0a2, 0xc0a3, 0xc02f].map(is_rsa_key_exchange) == [false; 6]
+        );
         assert_eq!(explain("x25519mlkem768").0, Verdict::Hybrid);
         assert_eq!(explain("ML-DSA-65").0, Verdict::PostQuantum);
     }
