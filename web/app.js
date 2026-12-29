@@ -189,8 +189,9 @@ function drawRadar() {
   const shown = services.slice(0, 300);
   const at = layout(shown);
   const places = shown.map((s) => at.get(s));
-  // Les points occupent d'abord leur place : une étiquette ne doit pas en recouvrir un autre.
-  const points = places.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]);
+  // Les points occupent d'abord leur place : une étiquette ne doit pas en recouvrir un autre, ni le
+  // serrer au point de paraître le désigner.
+  const points = places.map(({ x, y }) => [x - 16, y - 10, x + 16, y + 10]);
   const labelled = [...RESERVED];
   const limit = RESERVED.length + 24;
   // Demi-largeur visible en unités du radar : une étiquette ne déborde pas sur les panneaux.
@@ -216,7 +217,7 @@ function drawRadar() {
     // Sans nom, l'adresse seule ne distingue pas deux services d'une même machine.
     const full = s.name || s.protocol === "dns" ? title(s) : `${proto(s.protocol)} ${s.server}`;
     const name = full.length > 24 ? `${full.slice(0, 23)}…` : full;
-    // À droite ou à gauche du point, sinon au-dessus ou en dessous.
+    // À droite ou à gauche du point, sinon au-dessus, en dessous ou en diagonale.
     /** @type {[number, number, string]|undefined} */
     let spot;
     if (labelled.length < limit && (!filter || filter === v.group)) {
@@ -226,7 +227,7 @@ function drawRadar() {
       const width = text.getComputedTextLength() || name.length * 9.5;
       const tall = Math.max(14, parseFloat(getComputedStyle(text).fontSize) * 0.65 || 14);
       /** @type {[number, number, string][]} */
-      const spots = [...sides.map((w) => /** @type {[number, number, string]} */ ([20 * w, 0, w < 0 ? "end" : "start"])), [0, -2 * tall, "middle"], [0, 2 * tall, "middle"]];
+      const spots = [...sides.map((w) => /** @type {[number, number, string]} */ ([20 * w, 0, w < 0 ? "end" : "start"])), [0, -2 * tall, "middle"], [0, 2 * tall, "middle"], ...[-1.7, 1.7].flatMap((up) => sides.map((w) => /** @type {[number, number, string]} */ ([12 * w, up * tall, w < 0 ? "end" : "start"])))];
       for (const [dx, dy, anchor] of spots) {
         const left = x + dx - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
         const box = [left, y + dy - tall, left + width, y + dy + tall];
