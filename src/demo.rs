@@ -121,6 +121,24 @@ const ROWS: &[Row] = &[
         Verdict::Hybrid,
         None,
     ),
+    (
+        Protocol::Postgres,
+        "10.20.0.50:5432",
+        "",
+        None,
+        None,
+        Verdict::Clear,
+        None,
+    ),
+    (
+        Protocol::Rdp,
+        "10.20.0.60:3389",
+        "",
+        None,
+        Some("RSA"),
+        Verdict::Obsolete,
+        None,
+    ),
     // VPN : l'identité voyage chiffrée, il n'y a donc pas de nom.
     (
         Protocol::Ike,

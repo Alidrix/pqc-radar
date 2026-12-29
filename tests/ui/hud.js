@@ -55,7 +55,7 @@ async function blackShare(page) {
   await page.waitForTimeout(2500);
   check(!page.url().includes(token), "le jeton disparaît de l'adresse");
   check(await page.locator("#demo").isVisible(), "la démonstration est signalée");
-  check((await page.locator(".blip").count()) === 14, "14 services sur le radar");
+  check((await page.locator(".blip").count()) === 16, "16 services sur le radar");
   check(/^\d+$/.test(await page.locator("#index").textContent()), "indice affiché");
   check((await page.locator("#todo li button").count()) >= 5, "liste des priorités");
   check((await page.locator("#feed li").count()) > 5, "flux en direct");
@@ -75,7 +75,7 @@ async function blackShare(page) {
   await page.locator("#close").click();
 
   await page.locator('#verdicts button[data-group="clear"]').click();
-  check((await page.locator(".blip:not(.dim)").count()) === 2, "filtre « en clair » : 2 points");
+  check((await page.locator(".blip:not(.dim)").count()) === 3, "filtre « en clair » : 3 points");
   await page.locator('#verdicts button[data-group="clear"]').click();
 
   await page.locator("#cmd").fill("aide");
