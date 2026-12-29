@@ -116,6 +116,15 @@ premier lancement ; sinon supprimer `cert.pem` et `key.pem` et redémarrer).
 
 ## Windows 11 et WSL
 
+**Le plus rapide, sans rien installer** (données fictives) :
+
+1. Sur GitHub, onglet **Actions**, ouvrir la dernière exécution réussie de la branche, puis
+   télécharger l'artefact `pqc-radar-windows-x86_64` (compte GitHub requis).
+2. Extraire l'archive, ouvrir PowerShell dans le dossier, lancer `.\pqc-radar.exe run --demo`.
+3. Ouvrir l'adresse affichée et accepter le certificat auto-signé.
+
+L'exécutable n'est pas signé : Windows SmartScreen peut avertir au premier lancement.
+
 | Besoin | Possible |
 |---|---|
 | console, analyse de captures, sonde, audit, MCP, bouclier | binaire Windows natif, sans capture en direct (`cargo build --release --no-default-features`, ou l'artefact de l'intégration continue) |
