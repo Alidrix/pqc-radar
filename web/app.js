@@ -498,7 +498,10 @@ async function refresh() {
     $("offline").hidden = true;
     $("demo").hidden = !state.demo;
     $("source").textContent = `${state.source} · v${state.version}`;
-    $("count").textContent = `${state.observations.toLocaleString("fr-FR")} observation(s) · ${state.summary.services} service(s)`;
+    // Ce qui n'est pas montré est dit : liste coupée à 500, inventaire plein.
+    const shown = state.summary.services > state.services.length ? ` (${state.services.length} affichés)` : "";
+    const full = state.dropped ? ` · ⚠ inventaire plein, ${state.dropped.toLocaleString("fr-FR")} ignorée(s)` : "";
+    $("count").textContent = `${state.observations.toLocaleString("fr-FR")} observation(s) · ${state.summary.services} service(s)${shown}${full}`;
     drawSummary(state.summary);
     drawRadar();
     drawTodo();

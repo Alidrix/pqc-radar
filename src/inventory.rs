@@ -55,8 +55,6 @@ pub struct Service {
     #[serde(default)]
     degraded: bool,
     #[serde(skip)]
-    client_ids: HashSet<u64>,
-    #[serde(skip)]
     clients_before_restart: usize,
 }
 
@@ -70,6 +68,8 @@ pub struct Event {
 
 pub struct Inventory {
     services: HashMap<Key, Service>,
+    /// Empreintes des clients de chaque service. À part, pour ne pas les recopier à chaque lecture.
+    clients: HashMap<Key, HashSet<u64>>,
     events: VecDeque<Event>,
     seq: u64,
     pub observations: u64,
@@ -91,6 +91,7 @@ impl Default for Inventory {
         let rng = rand::SystemRandom::new();
         Inventory {
             services: HashMap::new(),
+            clients: HashMap::new(),
             events: VecDeque::new(),
             seq: 0,
             observations: 0,
@@ -121,6 +122,13 @@ impl Inventory {
             self.dropped += 1;
             return;
         }
+        let ids = client_id.map(|id| {
+            let ids = self.clients.entry(key.clone()).or_default();
+            if ids.len() < MAX_CLIENTS {
+                ids.insert(id);
+            }
+            ids.len()
+        });
         let s = self.services.entry(key).or_insert_with(|| Service {
             protocol: o.protocol,
             server: o.server.ip(),
@@ -140,17 +148,13 @@ impl Inventory {
             recent: VecDeque::new(),
             was_safe: false,
             degraded: false,
-            client_ids: HashSet::new(),
             clients_before_restart: 0,
         });
         s.count += 1;
         s.first_seen = s.first_seen.min(o.ts);
         s.last_seen = s.last_seen.max(o.ts);
-        if let Some(id) = client_id {
-            if s.client_ids.len() < MAX_CLIENTS {
-                s.client_ids.insert(id);
-            }
-            s.clients = s.client_ids.len().max(s.clients_before_restart);
+        if let Some(n) = ids {
+            s.clients = n.max(s.clients_before_restart);
         }
         if dns {
             if let Some(name) = &o.name {

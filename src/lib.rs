@@ -20,6 +20,21 @@ pub mod shield;
 pub mod tlsconf;
 pub mod tools;
 
+/// Ferme les connexions qui n'envoient pas de requête complète à temps : sans cela, un inconnu
+/// peut en accumuler sans limite, avant même de présenter un jeton. HTTP/1.1 seulement, car la
+/// détection automatique du protocole, elle, n'a pas de délai.
+pub(crate) fn close_idle<A: axum_server::Address, B>(
+    server: axum_server::Server<A, B>,
+) -> axum_server::Server<A, B> {
+    let mut server = server.http1_only();
+    server
+        .http_builder()
+        .http1()
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(std::time::Duration::from_secs(20));
+    server
+}
+
 #[cfg(test)]
 mod testnet;
 

@@ -1,6 +1,7 @@
 //! Configuration TLS côté serveur (console et bouclier) : X25519MLKEM768 en priorité.
 
 use anyhow::{Context, Result};
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::ServerConfig;
 use std::path::{Path, PathBuf};
@@ -25,14 +26,11 @@ pub fn ensure_certificate(dir: &Path, names: &[String]) -> Result<(PathBuf, Path
 
 /// `hybrid_only` : refuse tout client qui ne négocie pas X25519MLKEM768 (TLS 1.3 uniquement).
 pub fn server(cert: &Path, key: &Path, hybrid_only: bool) -> Result<Arc<ServerConfig>> {
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut std::io::BufReader::new(
-        std::fs::File::open(cert).with_context(|| format!("ouverture de {}", cert.display()))?,
-    ))
-    .collect::<std::result::Result<_, _>>()?;
-    let key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut std::io::BufReader::new(
-        std::fs::File::open(key).with_context(|| format!("ouverture de {}", key.display()))?,
-    ))?
-    .context("aucune clé privée dans le fichier")?;
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(cert)
+        .and_then(Iterator::collect)
+        .with_context(|| format!("lecture du certificat {}", cert.display()))?;
+    let key = PrivateKeyDer::from_pem_file(key)
+        .with_context(|| format!("lecture de la clé privée {}", key.display()))?;
     let mut provider = rustls::crypto::aws_lc_rs::default_provider();
     let builder = if hybrid_only {
         provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];

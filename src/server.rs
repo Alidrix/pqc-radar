@@ -283,14 +283,14 @@ pub async fn serve(
 ) -> Result<()> {
     let service = router(app).into_make_service();
     match tls {
-        Some(config) => axum_server::bind_rustls(
+        Some(config) => crate::close_idle(axum_server::bind_rustls(
             listen,
             axum_server::tls_rustls::RustlsConfig::from_config(config),
-        )
+        ))
         .serve(service)
         .await
         .with_context(|| format!("écoute sur {listen}")),
-        None => axum_server::bind(listen)
+        None => crate::close_idle(axum_server::bind(listen))
             .serve(service)
             .await
             .with_context(|| format!("écoute sur {listen}")),

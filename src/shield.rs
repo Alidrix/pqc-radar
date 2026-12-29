@@ -142,10 +142,10 @@ pub async fn serve(
     listen: SocketAddr,
     tls: Arc<rustls::ServerConfig>,
 ) -> Result<()> {
-    axum_server::bind_rustls(
+    crate::close_idle(axum_server::bind_rustls(
         listen,
         axum_server::tls_rustls::RustlsConfig::from_config(tls),
-    )
+    ))
     .serve(shield.router().into_make_service())
     .await
     .with_context(|| format!("écoute sur {listen}"))

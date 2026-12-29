@@ -30,6 +30,8 @@ rapports comme tels, et informez les personnes concernées (RGPD, charte informa
 |---|---|---|
 | paquets forgés pour faire planter le capteur | Rust sans `unsafe` dans les analyseurs, tests aléatoires | pas encore de fuzzing long |
 | saturation mémoire par de fausses connexions | 50 000 flux, 32 Mo de tampons, 512 segments par sens | un flot massif peut faire manquer de vraies connexions |
+| inventaire empoisonné par de faux services | 10 000 services au plus, dépassement signalé à l'écran | **un attaquant présent sur le réseau peut le remplir** ; il faut alors le purger |
+| connexions muettes accumulées sans jeton | poignée de main en 10 s, en-têtes en 20 s, puis fermeture | pas de limite du nombre de connexions par adresse : filtrer au pare-feu |
 | accès à la console | HTTPS obligatoire hors boucle locale, jeton de 256 bits, comparaison en temps constant | un seul niveau de droits, pas de comptes nominatifs, pas de journal d'accès |
 | vol du jeton dans l'URL | il est dans le fragment (`#`), que le navigateur n'envoie pas au serveur | visible à l'écran et dans l'historique local |
 | faux résultats envoyés par un tiers | jeton de capteur distinct, champs revérifiés | **un capteur compromis peut inventer des observations** |
