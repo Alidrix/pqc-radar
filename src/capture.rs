@@ -193,9 +193,17 @@ pub fn analyze(input: impl Read, found: &mut impl FnMut(Observation)) -> Result<
     Ok(engine.packets)
 }
 
-/// Écoute une interface jusqu'à une erreur. Le mode promiscuité est nécessaire derrière un port miroir.
+/// Interface ouverte, prête à être écoutée. L'ouvrir à part fait échouer tout de suite un nom
+/// d'interface faux ou un manque de droits.
 #[cfg(feature = "live")]
-pub fn live(interface: &str, mut found: impl FnMut(Observation)) -> Result<()> {
+pub struct Live {
+    capture: pcap::Capture<pcap::Active>,
+    link: Link,
+}
+
+/// Ouvre une interface. Le mode promiscuité est nécessaire derrière un port miroir.
+#[cfg(feature = "live")]
+pub fn open(interface: &str) -> Result<Live> {
     let mut capture = pcap::Capture::from_device(interface)?
         .promisc(true)
         .snaplen(65_535)
@@ -211,25 +219,43 @@ pub fn live(interface: &str, mut found: impl FnMut(Observation)) -> Result<()> {
         bail!("type de liaison non pris en charge : {}", link.0);
     }
     capture.filter("tcp or udp", true)?;
-    let mut engine = Engine::default();
-    loop {
-        match capture.next_packet() {
-            Ok(p) => {
-                let ts = p.header.ts.tv_sec.max(0) as u64;
-                engine
-                    .packet(link, p.data, ts)
-                    .into_iter()
-                    .for_each(&mut found);
+    Ok(Live { capture, link })
+}
+
+#[cfg(feature = "live")]
+impl Live {
+    /// Écoute jusqu'à une erreur.
+    pub fn run(mut self, mut found: impl FnMut(Observation)) -> Result<()> {
+        let mut engine = Engine::default();
+        loop {
+            match self.capture.next_packet() {
+                Ok(p) => {
+                    let ts = p.header.ts.tv_sec.max(0) as u64;
+                    engine
+                        .packet(self.link, p.data, ts)
+                        .into_iter()
+                        .for_each(&mut found);
+                }
+                Err(pcap::Error::TimeoutExpired) => {}
+                Err(e) => return Err(e.into()),
             }
-            Err(pcap::Error::TimeoutExpired) => {}
-            Err(e) => return Err(e.into()),
         }
     }
 }
 
 #[cfg(not(feature = "live"))]
-pub fn live(_interface: &str, _found: impl FnMut(Observation)) -> Result<()> {
+pub struct Live;
+
+#[cfg(not(feature = "live"))]
+pub fn open(_interface: &str) -> Result<Live> {
     bail!("cette version est compilée sans capture en direct (fonctionnalité « live ») : utilisez un fichier pcap")
+}
+
+#[cfg(not(feature = "live"))]
+impl Live {
+    pub fn run(self, _found: impl FnMut(Observation)) -> Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]

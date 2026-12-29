@@ -225,7 +225,7 @@ fn run(command: Command) -> Result<()> {
                     capture::analyze_file(file, found).map(drop)
                 } else if let Some(iface) = &source.iface {
                     eprintln!("Écoute sur {iface}. Ctrl+C pour arrêter.");
-                    capture::live(iface, found)
+                    capture::open(iface)?.run(found)
                 } else {
                     bail!("indiquer --iface ou --file")
                 }
@@ -271,7 +271,7 @@ fn run(command: Command) -> Result<()> {
                 );
             } else {
                 out!(
-                    "{packets} paquets, {} services, indice d'exposition {}",
+                    "{packets} paquet(s), {} service(s), indice d'exposition {}",
                     summary.services,
                     summary.index.map_or("—".into(), |i| format!("{i}/100"))
                 );
@@ -503,13 +503,17 @@ fn run_console(
         let n = capture::analyze_file(&file, |o| app.inventory().add(o))?;
         *app.source() = format!("fichier ({n} paquets)");
     } else if let Some(iface) = source.iface.clone() {
+        let live = capture::open(&iface)?;
         let app = app.clone();
+        let state_file = state_file.clone();
         *app.source() = format!("écoute {iface}");
         std::thread::spawn(move || {
             let sink = app.clone();
-            if let Err(e) = capture::live(&iface, move |o| sink.inventory().add(o)) {
+            if let Err(e) = live.run(move |o| sink.inventory().add(o)) {
+                // Une console qui n'écoute plus paraîtrait saine : on s'arrête, pour être relancé.
                 eprintln!("capture arrêtée : {e:#}");
-                *app.source() = "capture arrêtée (voir le journal)".into();
+                let _ = app.inventory().save(&state_file);
+                std::process::exit(1);
             }
         });
     }
