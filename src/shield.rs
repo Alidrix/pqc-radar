@@ -17,10 +17,42 @@ use std::sync::Arc;
 pub struct Shield {
     upstream: String,
     token: Option<String>,
+    /// Préfixes de chemins relayés ; vide = tous.
+    paths: Vec<String>,
     client: Client<HttpConnector, Body>,
 }
 
 /// En-têtes propres à une connexion, à ne pas relayer (RFC 9110, section 7.6.1).
+/// Routes d'inférence des serveurs de modèles courants (llama.cpp, Ollama, vLLM, LM Studio).
+pub const INFERENCE: &[&str] = &[
+    "/v1/chat/completions",
+    "/v1/completions",
+    "/v1/embeddings",
+    "/v1/models",
+    "/api/chat",
+    "/api/generate",
+    "/api/embed",
+    "/api/tags",
+    "/health",
+];
+
+/// Comparaison par segments. Les formes qui permettraient de sortir d'un préfixe sont refusées.
+fn permitted(paths: &[String], path: &str) -> bool {
+    if paths.is_empty() {
+        return true;
+    }
+    if path.contains('%') || path.contains("..") || path.contains("//") || path.contains('\\') {
+        return false;
+    }
+    paths.iter().any(|p| {
+        let p = p.trim_end_matches('/');
+        path == p
+            || path
+                .strip_prefix(p)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
 const HOP: [&str; 9] = [
     "connection",
     "keep-alive",
@@ -44,8 +76,16 @@ impl Shield {
         Ok(Shield {
             upstream: format!("http://{}", uri.authority().expect("vérifié")),
             token,
+            paths: Vec::new(),
             client: Client::builder(TokioExecutor::new()).build_http(),
         })
+    }
+
+    /// Ne relaie que ces chemins. Un serveur de LLM expose aussi le téléchargement et la
+    /// suppression de modèles : un client qui ne fait que de l'inférence n'en a pas besoin.
+    pub fn allow_paths(mut self, paths: Vec<String>) -> Shield {
+        self.paths = paths;
+        self
     }
 
     pub fn router(self) -> Router {
@@ -65,6 +105,9 @@ async fn forward(State(shield): State<Arc<Shield>>, mut request: Request) -> Res
         }
         // Le jeton du bouclier ne sort pas vers le service.
         request.headers_mut().remove(header::AUTHORIZATION);
+    }
+    if !permitted(&shield.paths, request.uri().path()) {
+        return (StatusCode::FORBIDDEN, "chemin non autorisé par le bouclier").into_response();
     }
     let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
     let Ok(uri) = format!("{}{path}", shield.upstream).parse::<Uri>() else {

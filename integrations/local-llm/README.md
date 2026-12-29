@@ -21,10 +21,14 @@ Un serveur de LLM local répond souvent en HTTP sans authentification. Le boucli
 post-quantique et un jeton, sans toucher au serveur :
 
 ```bash
-pqc-radar shield --upstream http://127.0.0.1:11434 --listen 0.0.0.0:11443 --san llm.intra
+pqc-radar shield --inference-only --upstream http://127.0.0.1:11434 --listen 0.0.0.0:11443 --san llm.intra
 LLM_API_KEY=$(cat pqc-radar-data/shield.token) \
   python3 agent.py --url https://llm.intra:11443/v1 --ca pqc-radar-data/cert.pem "Bonjour"
 ```
+
+`--inference-only` ne relaie que les routes de génération : un client ne peut ni télécharger ni
+supprimer de modèle, fonctions par lesquelles passent plusieurs attaques connues contre les
+serveurs de modèles. `--allow-path /chemin` en ajoute d'autres.
 
 Par défaut, un client qui ne sait pas faire `X25519MLKEM768` (OpenSSL antérieur à 3.5) est refusé ;
 `--allow-classic` l'accepte. Le serveur de modèle doit n'écouter que sur `127.0.0.1`, sinon le

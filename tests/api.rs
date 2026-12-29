@@ -6,7 +6,7 @@ use axum::Router;
 use pqc_radar::inventory::Inventory;
 use pqc_radar::probe::Allow;
 use pqc_radar::server::{router, App};
-use pqc_radar::shield::Shield;
+use pqc_radar::shield::{Shield, INFERENCE};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
@@ -201,6 +201,31 @@ async fn shield_checks_the_token_and_does_not_forward_it() {
         body.starts_with("POST /v1/chat?x=1 auth=false host=127.0.0.1:"),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn inference_only_shield_blocks_model_administration() {
+    let shield = Shield::new(&upstream().await, None)
+        .unwrap()
+        .allow_paths(INFERENCE.iter().map(|p| p.to_string()).collect())
+        .router();
+    for path in ["/v1/chat/completions", "/api/generate", "/api/tags"] {
+        let (status, _) = call(shield.clone(), "POST", path, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+    }
+    for path in [
+        "/api/pull",
+        "/api/delete",
+        "/api/create",
+        "/",
+        "/api/generatex",
+        "/v1/models/../../api/pull",
+        "/v1/models/%2e%2e/%2e%2e/api/pull",
+        "/v1/models//x",
+    ] {
+        let (status, _) = call(shield.clone(), "POST", path, None, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
 }
 
 #[test]

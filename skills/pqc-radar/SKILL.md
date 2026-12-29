@@ -25,7 +25,7 @@ Ne sonder que des serveurs que la personne a le droit de tester. En cas de doute
 | Ces configurations sont-elles prêtes ? | `pqc-radar audit nginx.conf sshd_config` |
 | Console en direct | `pqc-radar run --iface eth0` (droits de capture requis) |
 | Découverte sans données | `pqc-radar run --demo` |
-| Chiffrer l'accès à un LLM local | `pqc-radar shield --upstream http://127.0.0.1:11434` |
+| Chiffrer l'accès à un LLM local | `pqc-radar shield --inference-only --upstream http://127.0.0.1:11434` |
 
 `analyze --out` écrit `direction.html`, `technique.html` (correspondance NIS 2), `cbom.json`
 et `inventaire.json`.

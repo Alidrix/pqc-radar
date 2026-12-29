@@ -132,6 +132,12 @@ enum Command {
         /// N'exige pas de jeton (déconseillé hors de la boucle locale)
         #[arg(long)]
         no_token: bool,
+        /// Serveur de modèles : ne relaie que les routes d'inférence (pas l'administration)
+        #[arg(long)]
+        inference_only: bool,
+        /// Chemin supplémentaire à relayer (répétable) ; les autres sont alors refusés
+        #[arg(long)]
+        allow_path: Vec<String>,
     },
 }
 
@@ -389,6 +395,8 @@ fn run(command: Command) -> Result<()> {
             san,
             allow_classic,
             no_token,
+            inference_only,
+            mut allow_path,
         } => {
             ensure!(
                 !no_token || listen.ip().is_loopback(),
@@ -402,7 +410,10 @@ fn run(command: Command) -> Result<()> {
             };
             let (cert, key) = tlsconf::ensure_certificate(&data, &san)?;
             let tls = tlsconf::server(&cert, &key, !allow_classic)?;
-            let shield = shield::Shield::new(&upstream, secret.clone())?;
+            if inference_only {
+                allow_path.extend(shield::INFERENCE.iter().map(|p| p.to_string()));
+            }
+            let shield = shield::Shield::new(&upstream, secret.clone())?.allow_paths(allow_path);
             eprintln!("Bouclier actif : https://{listen} → {upstream}");
             eprintln!("Certificat à approuver côté client : {}", cert.display());
             if secret.is_some() {
