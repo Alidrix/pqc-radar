@@ -10,6 +10,20 @@ const check = (ok, label) => {
   if (!ok) failures++;
 };
 
+/** Les 22 services du laboratoire, dont cinq en clair sur la même machine : le cas le plus serré. */
+const DENSE = [
+  ["ftp", 3, 21, null, "clair"], ["telnet", 3, 23, null, "clair"], ["pop3", 3, 110, null, "clair"],
+  ["imap", 3, 143, null, "clair"], ["ldap", 3, 389, null, "clair"], ["http", 5, 80, "imprimante.lab", "clair"],
+  ["dns", 2, 53, "paie.exemple.lab", "clair"], ["tls", 6, 443, "rsa.lab", "obsolete"],
+  ["wireguard", 4, 51820, null, "classique"], ["ike", 13, 500, null, "classique"], ["ike", 14, 500, null, "hybride"],
+  ["tls", 7, 443, "ancien-client.lab", "classique"], ["tls", 8, 443, "tls12.lab", "classique"],
+  ["tls", 9, 443, "classique.lab", "classique"], ["ssh", 10, 22, "OpenSSH_10.2p1", "classique"],
+  ["ssh", 11, 22, "OpenSSH_10.2p1", "hybride"], ["quic", 12, 443, "quic-ancien.lab", "classique"],
+  ["quic", 15, 443, "quic.lab", "hybride"], ["tls", 16, 443, "hybride.lab", "hybride"],
+  ["smtp", 17, 25, "smtp.lab", "hybride"], ["imap", 17, 143, "imap.lab", "hybride"],
+  ["ldap", 18, 389, "annuaire.lab", "hybride"],
+];
+
 /** Part des pixels noirs (transparents sur OLED), mesurée dans le navigateur lui-même. */
 async function blackShare(page) {
   const png = (await page.screenshot()).toString("base64");
@@ -139,6 +153,26 @@ async function blackShare(page) {
     check(crossed.length === 0, `${width}×${height} étiquettes sans chevauchement ${crossed.join(", ")}`);
     await page.screenshot({ path: path.join(out, `hud-${name}.png`) });
   }
+  const dense = await context.newPage();
+  await dense.route("**/api/state*", async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    state.services = DENSE.map(([protocol, host, port, name, verdict]) =>
+      ({ ...state.services[0], protocol, server: `172.19.0.${host}`, port, name, verdict }));
+    await route.fulfill({ response, json: state });
+  });
+  for (const [width, height] of [[1920, 994], [1280, 720]]) {
+    await dense.setViewportSize({ width, height });
+    await dense.goto(`${url}/#${token}`);
+    await dense.waitForTimeout(1500);
+    const unnamed = await dense.evaluate(() => [...document.querySelectorAll("#radar .blip")]
+      .filter((b) => !b.querySelector("text").textContent)
+      .map((b) => b.getAttribute("aria-label")));
+    const count = await dense.locator("#radar .blip").count();
+    check(count === 22 && unnamed.length === 0, `${width}×${height} 22 services, chacun nommé ${unnamed.join(" | ")}`);
+  }
+  await dense.close();
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(600);
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "téléphone sans défilement horizontal");
