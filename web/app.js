@@ -160,50 +160,99 @@ function position(s) {
 /** Zones à laisser libres : le centre et le nom des trois anneaux. */
 const RESERVED = [[-55, -55, 55, 55], [-60, -192, 60, -158], [-80, -327, 80, -293], [-70, -462, 70, -428]];
 
-/** Place chaque service sans superposer les points, tant que l'anneau a de la place. Dans l'ordre
- *  des identités : un point ne bouge pas quand les priorités changent. */
-function layout(list) {
+/** Point par point, dans l'ordre des identités (un point ne bouge pas quand les priorités
+ *  changent) : chacun prend la première place de son anneau où il tient avec son nom. Les noms
+ *  restent ainsi lisibles quelles que soient les adresses ; sans place pour le nom, le point est
+ *  posé seul.
+ *  @param {Service[]} list @param {Map<Service, {width: number, tall: number}>} wanted
+ *  @param {number} reach demi-largeur visible */
+function layout(list, wanted, reach) {
   const places = new Map();
-  const taken = [];
+  /** @type {number[][]} */
+  const points = [];
+  /** @type {number[][]} */
+  const boxes = [...RESERVED];
   for (const s of [...list].sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
-    const place = position(s);
-    let x = 0, y = 0;
-    for (let tries = 0; tries < 40; tries++) {
-      const angle = place.angle + tries * 0.16;
-      x = place.radius * Math.cos(angle);
-      y = place.radius * Math.sin(angle);
-      const free = RESERVED.every(([a, b, c, d]) => x < a - 10 || x > c + 10 || y < b - 10 || y > d + 10);
-      if (free && taken.every(([a, b]) => Math.hypot(a - x, b - y) >= 30)) break;
+    const { radius, angle } = position(s);
+    const [from, to] = (VERDICTS[s.verdict] ?? VERDICTS.inconnu).ring;
+    const size = wanted.get(s);
+    let best;
+    // D'abord sa propre profondeur ; pour loger un nom, les autres profondeurs de l'anneau.
+    search: for (const r of size ? [radius, from, to, (from + to) / 2] : [radius]) {
+      for (let tries = 0; tries < 40; tries++) {
+        const x = r * Math.cos(angle + tries * 0.16);
+        const y = r * Math.sin(angle + tries * 0.16);
+        const point = [x - 16, y - 10, x + 16, y + 10];
+        const free = RESERVED.every(([a, b, c, d]) => x < a - 10 || x > c + 10 || y < b - 10 || y > d + 10)
+          && points.every(([a, b]) => Math.hypot(a + 16 - x, b + 10 - y) >= 30)
+          && boxes.slice(RESERVED.length).every((o) => apart(point, o));
+        if (!free) continue;
+        const label = size && spot(x, y, size, boxes, points, reach);
+        best ??= { x, y, point };
+        if (!size || label) {
+          best = { x, y, point, label };
+          break search;
+        }
+      }
     }
-    taken.push([x, y]);
-    places.set(s, { x, y });
+    // Anneau plein : la place d'origine, quitte à se superposer.
+    const x = best?.x ?? radius * Math.cos(angle);
+    const y = best?.y ?? radius * Math.sin(angle);
+    points.push(best?.point ?? [x - 16, y - 10, x + 16, y + 10]);
+    if (best?.label) boxes.push(best.label.box);
+    places.set(s, { x, y, label: best?.label });
   }
-  return places;
+  return { places, points, boxes };
 }
 
 const apart = (a, b) => a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
+
+/** Première place libre pour un nom : à droite ou à gauche du point, sinon au-dessus, en dessous
+ *  ou en diagonale. Un nom ne serre pas un point voisin au point de paraître le désigner. */
+function spot(x, y, { width, tall }, boxes, points, reach) {
+  const sides = x > 250 ? [-1, 1] : [1, -1];
+  const beside = (dx, dy) => sides.map((w) => ({ dx: dx * w, dy, anchor: w < 0 ? "end" : "start" }));
+  const spots = [...beside(20, 0), { dx: 0, dy: -2 * tall, anchor: "middle" }, { dx: 0, dy: 2 * tall, anchor: "middle" }, ...beside(12, -1.7 * tall), ...beside(12, 1.7 * tall)];
+  for (const { dx, dy, anchor } of spots) {
+    const left = x + dx - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
+    const box = [left, y + dy - tall, left + width, y + dy + tall];
+    if (box[0] >= -reach && box[2] <= reach && Math.abs(y + dy) <= 500 && boxes.every((o) => apart(box, o)) && points.every((o) => apart(box, o))) {
+      return { dx, dy, anchor, box };
+    }
+  }
+}
 
 function drawRadar() {
   const seen = new Set();
   // Au plus 300 points : au-delà le radar devient illisible, la liste reste complète.
   const shown = services.slice(0, 300);
-  const at = layout(shown);
-  const places = shown.map((s) => at.get(s));
-  // Les points occupent d'abord leur place : une étiquette ne doit pas en recouvrir un autre, ni le
-  // serrer au point de paraître le désigner.
-  const points = places.map(({ x, y }) => [x - 16, y - 10, x + 16, y + 10]);
-  const labelled = [...RESERVED];
-  const limit = RESERVED.length + 24;
   // Demi-largeur visible en unités du radar : une étiquette ne déborde pas sur les panneaux.
   const { width: w, height: h } = $("radar").getBoundingClientRect();
   const reach = w && h ? (500 * w) / Math.min(w, h) : 500;
+  const names = new Map();
+  /** Les 24 services les plus exposés ont leur place réservée pour un nom. */
+  const wanted = new Map();
   for (const [i, s] of shown.entries()) {
     const key = keyOf(s);
     seen.add(key);
     let group = blips.get(key);
     if (!group) blips.set(key, (group = makeBlip(s, key)));
+    // Sans nom, l'adresse seule ne distingue pas deux services d'une même machine.
+    const full = s.name || s.protocol === "dns" ? title(s) : `${proto(s.protocol)} ${s.server}`;
+    const name = full.length > 24 ? `${full.slice(0, 23)}…` : full;
+    const text = /** @type {SVGTextElement} */ (group.querySelector("text"));
+    // Taille réelle : la police change avec l'écran.
+    text.textContent = name;
+    const size = { width: text.getComputedTextLength() || name.length * 9.5, tall: Math.max(14, parseFloat(getComputedStyle(text).fontSize) * 0.65 || 14) };
+    names.set(s, { name, size });
+    if (i < 24) wanted.set(s, size);
+  }
+  const { places, points, boxes } = layout(shown, wanted, reach);
+  for (const s of shown) {
+    const key = keyOf(s);
+    const group = blips.get(key);
     const v = VERDICTS[s.verdict] ?? VERDICTS.inconnu;
-    const { x, y } = places[i];
+    const { x, y, label } = places.get(s);
     group.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     group.setAttribute("class", `blip ${v.cls}${filter && filter !== v.group ? " dim" : ""}${key === selected ? " selected" : ""}`);
     const size = Math.min(15, 7 + Math.log2(1 + s.count));
@@ -212,36 +261,17 @@ function drawRadar() {
     group.setAttribute("aria-label", description);
     const tip = group.querySelector("title");
     if (tip) tip.textContent = `${description}\n${hostPort(s)}${s.kex ? "\n" + s.kex : ""}`;
-    // Étiquettes : les plus exposés d'abord, à droite ou à gauche du point selon la place.
-    const text = /** @type {SVGTextElement} */ (group.querySelector("text"));
-    // Sans nom, l'adresse seule ne distingue pas deux services d'une même machine.
-    const full = s.name || s.protocol === "dns" ? title(s) : `${proto(s.protocol)} ${s.server}`;
-    const name = full.length > 24 ? `${full.slice(0, 23)}…` : full;
-    // À droite ou à gauche du point, sinon au-dessus, en dessous ou en diagonale.
-    /** @type {[number, number, string]|undefined} */
-    let spot;
-    if (labelled.length < limit && (!filter || filter === v.group)) {
-      const sides = x > 250 ? [-1, 1] : [1, -1];
-      // Taille réelle : la police change avec l'écran.
-      text.textContent = name;
-      const width = text.getComputedTextLength() || name.length * 9.5;
-      const tall = Math.max(14, parseFloat(getComputedStyle(text).fontSize) * 0.65 || 14);
-      /** @type {[number, number, string][]} */
-      const spots = [...sides.map((w) => /** @type {[number, number, string]} */ ([20 * w, 0, w < 0 ? "end" : "start"])), [0, -2 * tall, "middle"], [0, 2 * tall, "middle"], ...[-1.7, 1.7].flatMap((up) => sides.map((w) => /** @type {[number, number, string]} */ ([12 * w, up * tall, w < 0 ? "end" : "start"])))];
-      for (const [dx, dy, anchor] of spots) {
-        const left = x + dx - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
-        const box = [left, y + dy - tall, left + width, y + dy + tall];
-        if (box[0] >= -reach && box[2] <= reach && labelled.every((o) => apart(box, o)) && points.every((o, j) => j === i || apart(box, o))) {
-          labelled.push(box);
-          spot = [dx, dy, anchor];
-          break;
-        }
-      }
+    // Sous un filtre, les services retenus au-delà des 24 premiers sont nommés s'il reste de la place.
+    let shownLabel = !filter || filter === v.group ? label : undefined;
+    if (filter === v.group && !shownLabel) {
+      shownLabel = spot(x, y, names.get(s).size, boxes, points, reach);
+      if (shownLabel) boxes.push(shownLabel.box);
     }
-    text.textContent = spot ? name : "";
-    text.setAttribute("x", String(spot?.[0] ?? 0));
-    text.setAttribute("text-anchor", spot?.[2] ?? "start");
-    text.setAttribute("y", String((spot?.[1] ?? 0) + 6));
+    const text = /** @type {SVGTextElement} */ (group.querySelector("text"));
+    text.textContent = shownLabel ? names.get(s).name : "";
+    text.setAttribute("x", String(shownLabel?.dx ?? 0));
+    text.setAttribute("text-anchor", shownLabel?.anchor ?? "start");
+    text.setAttribute("y", String((shownLabel?.dy ?? 0) + 6));
   }
   for (const [key, group] of blips) {
     if (!seen.has(key)) {
@@ -506,7 +536,9 @@ function protectPanel() {
   let i = 0;
   setInterval(() => {
     const [x, y] = offsets[++i % offsets.length];
-    $("stage").style.transform = `translate(${x}px, ${y}px)`;
+    // Appliqué par la feuille de style, qui ignore le décalage latéral sur un écran étroit.
+    $("stage").style.setProperty("--shift-x", `${x}px`);
+    $("stage").style.setProperty("--shift-y", `${y}px`);
   }, 45_000);
   let timer = 0;
   const wake = () => {
