@@ -13,6 +13,9 @@ pub const MAX_FLOWS: usize = 50_000;
 const MAX_STREAM: usize = 64 * 1024;
 const MAX_PENDING_SEGMENTS: usize = 64;
 const MAX_CRYPTO: usize = 32 * 1024;
+/// Texte examiné avant la bascule en TLS : au-delà, un échange à STARTTLS est abandonné. Un vrai
+/// client demande le chiffrement ou s'authentifie dans ses premières lignes.
+const MAX_PREAMBLE: usize = 8 * 1024;
 /// Segments examinés par sens : une poignée de main légitime en demande quelques dizaines.
 const MAX_SEGMENTS: u16 = 512;
 /// Mémoire totale des tampons de réassemblage (TCP et QUIC).
@@ -466,12 +469,15 @@ impl Engine {
                     _ if last_chance => direction.done(),
                     _ => {}
                 },
-                plain::Client::Wait if last_chance => direction.done(),
+                plain::Client::Wait if last_chance || direction.data.len() > MAX_PREAMBLE => {
+                    direction.done()
+                }
                 plain::Client::Wait => {}
             },
             Kind::Server(app) => {
-                let reply = plain::server_tls(app, &direction.data)
-                    .and_then(|records| tls::parse_records(records, last_chance));
+                let records = plain::server_tls(app, &direction.data);
+                let hopeless = records.is_none() && direction.data.len() > MAX_PREAMBLE;
+                let reply = records.and_then(|records| tls::parse_records(records, last_chance));
                 match reply {
                     Some(tls::Hello::Server(server)) => {
                         self.one_sided += u64::from(conn.hello.is_none());
@@ -486,7 +492,7 @@ impl Engine {
                         conn.hello = None;
                         direction.done();
                     }
-                    _ if last_chance => direction.done(),
+                    _ if last_chance || hopeless => direction.done(),
                     _ => {}
                 }
             }
@@ -1078,6 +1084,105 @@ mod tests {
                 (Protocol::Http, Verdict::Clear, Some("intra.lab"))
             ]
         );
+    }
+
+    /// Flux forgés pour coûter cher à chaque analyseur.
+    /// `cargo test --release -- --ignored --nocapture hostile`
+    #[test]
+    #[ignore]
+    fn hostile_streams() {
+        let repeat = |unit: &[u8], head: &[u8]| -> Vec<u8> {
+            let mut v = head.to_vec();
+            while v.len() < 65536 {
+                v.extend_from_slice(unit);
+            }
+            v
+        };
+        let cases: Vec<(&str, &str, bool, Vec<u8>)> = vec![
+            (
+                "tls enregistrements vides",
+                "10.0.0.2:443",
+                true,
+                repeat(&[22, 3, 3, 0, 0], &[22, 3, 3, 0, 0]),
+            ),
+            (
+                "tls ccs",
+                "10.0.0.2:443",
+                false,
+                repeat(&[20, 3, 3, 0, 0], &[22, 3, 3, 0, 0]),
+            ),
+            (
+                "smtp lignes vides",
+                "10.0.0.2:25",
+                true,
+                repeat(b"\n", b"EHLO a\r\n"),
+            ),
+            (
+                "imap lignes",
+                "10.0.0.2:143",
+                true,
+                repeat(b"a\n", b"a NOOP\r\n"),
+            ),
+            (
+                "ldap messages vides",
+                "10.0.0.2:389",
+                true,
+                repeat(&[0x30, 0], &[0x30, 0]),
+            ),
+            (
+                "ldap serveur",
+                "10.0.0.2:389",
+                false,
+                repeat(&[0x30, 0], &[0x30, 0]),
+            ),
+            (
+                "ftp serveur",
+                "10.0.0.2:21",
+                false,
+                repeat(b"\n", b"220 x\r\n"),
+            ),
+            (
+                "http sans fin",
+                "10.0.0.2:80",
+                true,
+                repeat(b"a: b\r\n", b"GET / HTTP/1.1\r\n"),
+            ),
+            (
+                "ssh lignes",
+                "10.0.0.2:22",
+                true,
+                repeat(b"\n", b"SSH-2.0-a\r\n"),
+            ),
+        ];
+        for (label, server, from_client, stream) in cases {
+            for size in [1460, 128] {
+                let mut net = Net::new(C, server);
+                let mut engine = Engine::default();
+                engine.packet(Link::ETHERNET, &net.syn(), 1);
+                engine.packet(Link::ETHERNET, &net.syn_ack(), 1);
+                let packets: Vec<_> = stream
+                    .chunks(size)
+                    .map(|c| {
+                        if from_client {
+                            net.client(c)
+                        } else {
+                            net.server(c)
+                        }
+                    })
+                    .collect();
+                let started = std::time::Instant::now();
+                for p in &packets {
+                    engine.packet(Link::ETHERNET, p, 1);
+                }
+                let spent = started.elapsed().as_secs_f64();
+                let bytes: usize = packets.iter().take(512).map(Vec::len).sum();
+                println!(
+                    "{label:28} segments de {size:4} : {:7.1} ms, {:8.1} Mo/s",
+                    spent * 1000.0,
+                    bytes as f64 / spent / 1e6
+                );
+            }
+        }
     }
 
     proptest::proptest! {

@@ -30,6 +30,7 @@ rapports comme tels, et informez les personnes concernées (RGPD, charte informa
 | Menace | Protection | Limite |
 |---|---|---|
 | paquets forgés pour faire planter le capteur | Rust sans `unsafe` dans les analyseurs, tests aléatoires | pas encore de fuzzing long |
+| saturation du processeur par des flux forgés | lecture en temps linéaire, texte borné, 512 segments par sens | un attaquant qui envoie beaucoup peut toujours faire perdre des paquets |
 | saturation mémoire par de fausses connexions | 50 000 flux, 32 Mo de tampons, 512 segments par sens | un flot massif peut faire manquer de vraies connexions |
 | inventaire empoisonné par de faux services | 10 000 services au plus, dépassement signalé à l'écran | **un attaquant présent sur le réseau peut le remplir** ; il faut alors le purger |
 | connexions muettes accumulées sans jeton | poignée de main en 10 s, en-têtes en 20 s, puis fermeture | pas de limite du nombre de connexions par adresse : filtrer au pare-feu |

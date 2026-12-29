@@ -35,8 +35,15 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 `cargo test --release -- --ignored --nocapture charge`
 
 100 000 connexions TLS, un million de paquets traités en mémoire sur un seul cœur : 3,1 à
-3,3 millions de paquets par seconde (environ 23 Gbit/s). **Ce chiffre ne dit pas ce qu'une carte
+3,5 millions de paquets par seconde (22 à 25 Gbit/s). **Ce chiffre ne dit pas ce qu'une carte
 réseau livrera** : la perte de paquets sur une vraie capture n'a pas été mesurée.
+
+## Trafic forgé
+
+`cargo test --release -- --ignored --nocapture hostile` envoie à chaque analyseur des flux faits
+pour coûter cher. La relecture du 29/12 en avait trouvé un grave : 64 Ko d'enregistrements TLS
+minuscules occupaient un cœur une seconde. Depuis la correction, le pire cas mesuré dépasse
+9 Mo/s par cœur (TLS en segments de 128 octets), et le texte avant STARTTLS est borné à 8 Ko.
 
 ## Pas essayé
 
