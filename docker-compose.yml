@@ -1,42 +1,76 @@
+# Laboratoire PQC Radar (Linux ou WSL2 avec Docker Engine).
+#   docker compose up -d --build
+#   docker compose --profile test run --rm client        # génère du trafic
+#   docker compose exec capteur cat /data/console.token  # puis https://localhost:8443/#<jeton>
 name: pqc-radar
 
-x-openssl: &openssl
-  build: { context: ./lab, dockerfile: openssl.Dockerfile }
-  image: pqc-radar-openssl
+x-lab: &lab
+  image: pqc-radar-lab
+  pull_policy: never
+  networks: [lab]
 
 services:
   hybride:
-    <<: *openssl
-    command: server.sh
-    environment: { PORT: "4433", GROUP: X25519MLKEM768 }
+    <<: *lab
+    build: { context: ., target: lab }
+    command: /lab/tls.sh hybride 4433
     ports: ["4433:4433"]
-    networks: [lab]
-
   classique:
-    <<: *openssl
-    command: server.sh
-    environment: { PORT: "4434", GROUP: X25519 }
+    <<: *lab
+    command: /lab/tls.sh classique 4434
     ports: ["4434:4434"]
-    networks: [lab]
+  tls12:
+    <<: *lab
+    command: /lab/tls.sh tls12 4435
+    ports: ["4435:4435"]
+  rsa:
+    <<: *lab
+    command: /lab/tls.sh rsa 4436
+    ports: ["4436:4436"]
+  ssh-hybride:
+    <<: *lab
+    command: /lab/sshd.sh
+    ports: ["2201:22"]
+  ssh-classique:
+    <<: *lab
+    command: /lab/sshd.sh curve25519-sha256
+    ports: ["2202:22"]
+  dns:
+    <<: *lab
+    command: dnsmasq -k --user=root --no-resolv --address=/exemple.lab/192.0.2.10
+    ports: ["53535:53/udp"]
+  web:
+    <<: *lab
+    command: python3 -m http.server 80 -d /lab
+  quic:
+    <<: *lab
+    command: quic_lab serve 0.0.0.0:4443
+    ports: ["4443:4443/udp"]
 
   capteur:
-    build: ./sensor
-    command: ["--iface", "${IFACE:-pqclab}"]
-    # Le capteur lit les interfaces de l'hôte (Linux uniquement), avec le minimum de droits.
+    build: { context: ., target: runtime }
+    image: pqc-radar
+    # Le capteur lit les interfaces de l'hôte, avec le minimum de droits.
     network_mode: host
-    depends_on: [hybride, classique] # crée le pont pqclab avant la capture
-    restart: unless-stopped
+    command: ["run", "--iface", "${IFACE:-pqclab}", "--listen", "127.0.0.1:8443"]
+    volumes: [radar-data:/data]
     cap_drop: [ALL]
     cap_add: [NET_RAW]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    depends_on: [hybride] # crée le pont pqclab avant la capture
+    restart: unless-stopped
 
   client:
-    <<: *openssl
-    command: client.sh
+    <<: *lab
+    command: /lab/traffic.sh
     environment: { SERVER: "${SERVER:-}" }
-    networks: [lab]
     profiles: [test]
 
 networks:
   lab:
     driver_opts:
       com.docker.network.bridge.name: pqclab
+
+volumes:
+  radar-data:

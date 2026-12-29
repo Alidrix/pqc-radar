@@ -92,7 +92,9 @@ pub fn initials(datagram: &[u8]) -> Vec<Initial<'_>> {
 fn next_long_packet(data: &[u8]) -> Option<(Option<Initial<'_>>, usize)> {
     let mut r = Reader(data);
     let first = r.u8()?;
-    if first & 0xc0 != 0xc0 {
+    // En-tête long seulement. Le « bit fixe » (0x40) n'est pas exigé : un pair peut le tirer au
+    // hasard (RFC 9287). La version puis le déchiffrement authentifié écartent le reste.
+    if first & 0x80 == 0 {
         return None;
     }
     let version = r.u32()?;

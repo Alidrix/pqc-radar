@@ -3,3 +3,4 @@ target/
 *.pcapng
 .env
 pqc-radar-data/
+!tests/fixtures/*.pcap

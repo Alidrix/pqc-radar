@@ -10,6 +10,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Comme `println!`, mais s'arrête sans bruit si la sortie est fermée (`pqc-radar ... | head`).
+macro_rules! out {
+    ($($arg:tt)*) => {{
+        use std::io::Write;
+        if writeln!(std::io::stdout(), $($arg)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
 #[derive(Parser)]
 #[command(
     name = "pqc-radar",
@@ -196,9 +206,9 @@ fn run(command: Command) -> Result<()> {
         } => {
             let show = move |o: model::Observation| {
                 if json {
-                    println!("{}", serde_json::to_string(&o).unwrap_or_default());
+                    out!("{}", serde_json::to_string(&o).unwrap_or_default());
                 } else {
-                    println!("{}", line(&o));
+                    out!("{}", line(&o));
                 }
             };
             let start = move |found: Box<dyn FnMut(model::Observation)>| -> Result<()> {
@@ -233,7 +243,7 @@ fn run(command: Command) -> Result<()> {
             let services = inventory.services();
             let summary = assess::summary(&services);
             if json {
-                println!(
+                out!(
                     "{}",
                     serde_json::json!({ "packets": packets, "summary": summary, "services": services.iter().map(|s| {
                     let mut v = serde_json::to_value(s).unwrap_or_default();
@@ -242,14 +252,14 @@ fn run(command: Command) -> Result<()> {
                 }).collect::<Vec<_>>() })
                 );
             } else {
-                println!(
+                out!(
                     "{packets} paquets, {} services, indice d'exposition {}",
                     summary.services,
                     summary.index.map_or("—".into(), |i| format!("{i}/100"))
                 );
                 for s in &services {
                     let a = assess::advise(s.protocol, s.verdict, s.blocker);
-                    println!(
+                    out!(
                         "  {:<4} {}:{}  {}  {}  [{}] {}",
                         s.protocol.label(),
                         s.server,
@@ -290,14 +300,14 @@ fn run(command: Command) -> Result<()> {
                 probe::tls(&host, port, &Allow::any())?
             };
             if json {
-                println!("{}", serde_json::to_string_pretty(&p)?);
+                out!("{}", serde_json::to_string_pretty(&p)?);
             } else {
-                println!("{}", line(&p.observation));
+                out!("{}", line(&p.observation));
                 if !p.offered.is_empty() {
-                    println!("  proposés : {}", p.offered.join(", "));
+                    out!("  proposés : {}", p.offered.join(", "));
                 }
                 if let Some(c) = &p.certificate {
-                    println!(
+                    out!(
                         "  certificat : signature {}, clé {}, expire le {}{} — {}",
                         c.signature,
                         c.public_key,
@@ -310,7 +320,7 @@ fn run(command: Command) -> Result<()> {
                         }
                     );
                 }
-                println!("  action : {}", p.advice.action);
+                out!("  action : {}", p.advice.action);
             }
             Ok(())
         }
@@ -327,9 +337,9 @@ fn run(command: Command) -> Result<()> {
                     file.file_name().and_then(|n| n.to_str()).unwrap_or(""),
                     &content,
                 );
-                println!("{} ({:?})", file.display(), result.kind);
+                out!("{} ({:?})", file.display(), result.kind);
                 if result.findings.is_empty() {
-                    println!("  rien à signaler sur les directives examinées");
+                    out!("  rien à signaler sur les directives examinées");
                 }
                 for f in result.findings {
                     let at = if f.line > 0 {
@@ -337,7 +347,7 @@ fn run(command: Command) -> Result<()> {
                     } else {
                         String::new()
                     };
-                    println!("  [{}] {at}{}\n      → {}", f.severity, f.message, f.fix);
+                    out!("  [{}] {at}{}\n      → {}", f.severity, f.message, f.fix);
                 }
             }
             Ok(())
@@ -359,7 +369,7 @@ fn run(command: Command) -> Result<()> {
             )?)
         }
         Command::Tools => {
-            println!("{}", serde_json::to_string_pretty(&tools::openai_format())?);
+            out!("{}", serde_json::to_string_pretty(&tools::openai_format())?);
             Ok(())
         }
         Command::Shield {

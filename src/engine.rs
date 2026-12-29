@@ -13,6 +13,10 @@ pub const MAX_FLOWS: usize = 50_000;
 const MAX_STREAM: usize = 64 * 1024;
 const MAX_PENDING_SEGMENTS: usize = 64;
 const MAX_CRYPTO: usize = 32 * 1024;
+/// Segments examinés par sens : une poignée de main légitime en demande quelques dizaines.
+const MAX_SEGMENTS: u16 = 512;
+/// Mémoire totale des tampons de réassemblage (TCP et QUIC).
+pub const MAX_BUFFERED: usize = 32 << 20;
 
 /// Type de liaison d'une capture (valeurs DLT / LINKTYPE).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -62,6 +66,7 @@ struct Direction {
     start: Option<u32>,
     data: Vec<u8>,
     pending: BTreeMap<u32, Vec<u8>>,
+    segments: u16,
 }
 
 impl Direction {
@@ -71,7 +76,12 @@ impl Direction {
             start,
             data: Vec::new(),
             pending: BTreeMap::new(),
+            segments: 0,
         }
+    }
+
+    fn size(&self) -> usize {
+        self.data.len() + self.pending.values().map(Vec::len).sum::<usize>()
     }
 
     fn done(&mut self) {
@@ -131,6 +141,10 @@ struct CryptoStream {
 }
 
 impl CryptoStream {
+    fn size(&self) -> usize {
+        self.data.len() + self.pending.values().map(Vec::len).sum::<usize>()
+    }
+
     fn push(&mut self, offset: usize, bytes: &[u8]) {
         if offset >= MAX_CRYPTO || self.pending.len() >= MAX_PENDING_SEGMENTS {
             return;
@@ -164,6 +178,8 @@ pub struct Engine {
     directions: HashMap<Pair, Direction>,
     connections: HashMap<Pair, Connection>,
     quic: HashMap<Pair, QuicConnection>,
+    /// Octets ajoutés aux tampons depuis le dernier recomptage (majorant de la mémoire utilisée).
+    buffered: usize,
     pub packets: u64,
 }
 
@@ -275,6 +291,29 @@ impl Engine {
         }
     }
 
+    /// Au-delà du budget, on recompte, puis on abandonne les poignées de main incomplètes.
+    fn enforce_budget(&mut self) {
+        if self.buffered <= MAX_BUFFERED {
+            return;
+        }
+        self.buffered = self.buffered_bytes();
+        if self.buffered > MAX_BUFFERED / 2 {
+            self.directions.retain(|_, d| d.size() == 0);
+            self.quic.clear();
+            self.buffered = 0;
+        }
+    }
+
+    fn buffered_bytes(&self) -> usize {
+        let tcp: usize = self.directions.values().map(Direction::size).sum();
+        let quic: usize = self
+            .quic
+            .values()
+            .map(|c| c.from_client.size() + c.from_server.size())
+            .sum();
+        tcp + quic
+    }
+
     fn segment(
         &mut self,
         from: SocketAddr,
@@ -306,7 +345,13 @@ impl Engine {
         if direction.kind == Kind::Done {
             return;
         }
+        direction.segments += 1;
+        if direction.segments > MAX_SEGMENTS {
+            direction.done();
+            return;
+        }
         direction.push(seq, payload);
+        self.buffered += payload.len();
         if direction.kind == Kind::Unknown {
             direction.kind = detect(&direction.data);
             // Des octets suffisants et aucun protocole reconnu : ce flux ne nous intéresse pas.
@@ -317,6 +362,7 @@ impl Engine {
         }
         let full = direction.full();
         self.inspect(from, to, full, ts, out);
+        self.enforce_budget();
     }
 
     fn inspect(
@@ -459,6 +505,7 @@ impl Engine {
         };
         for (offset, bytes) in quic::crypto_frames(&plain) {
             stream.push(offset, bytes);
+            self.buffered += bytes.len();
         }
         match tls::parse_messages(&stream.data, false) {
             Some(tls::Hello::Client(hello)) if !from_server => conn.hello = Some(hello),
@@ -477,6 +524,7 @@ impl Engine {
             }
             _ => {}
         }
+        self.enforce_budget();
     }
 }
 
@@ -647,6 +695,76 @@ mod tests {
         let out = run(&packets);
         assert_eq!(out.len(), 1, "{out:?}");
         out.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn unfinished_handshakes_cannot_exhaust_memory() {
+        let mut engine = Engine::default();
+        // Un début de ClientHello qui annonce beaucoup de données et n'arrive jamais au bout.
+        let mut bait = vec![22, 3, 1, 0x40, 0x00, 1, 0, 0x3f, 0x00];
+        bait.resize(16_000, 0);
+        for i in 0..6_000u32 {
+            let client = format!("10.{}.{}.1:40000", i / 250, i % 250);
+            let mut net = Net::new(&client, S);
+            for p in [net.syn(), net.client(&bait)] {
+                engine.packet(Link::ETHERNET, &p, 1);
+            }
+            assert!(engine.buffered <= MAX_BUFFERED + bait.len());
+        }
+        assert!(engine.buffered_bytes() <= MAX_BUFFERED);
+    }
+
+    #[test]
+    fn a_flood_of_tiny_segments_is_abandoned() {
+        let mut engine = Engine::default();
+        let mut net = Net::new(C, S);
+        engine.packet(Link::ETHERNET, &net.syn(), 1);
+        for byte in [22u8, 3, 1, 0x40, 0x00, 1, 0, 0x3f, 0x00]
+            .into_iter()
+            .chain(std::iter::repeat_n(0, 2_000))
+        {
+            engine.packet(Link::ETHERNET, &net.client(&[byte]), 1);
+        }
+        assert_eq!(engine.buffered_bytes(), 0);
+    }
+
+    /// Essai de charge : `cargo test --release charge -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn charge() {
+        let ch = tls::build::record(&tls::build::client_hello("lab.local", &[4588, 29]));
+        let sh = tls::build::record(&tls::build::server_hello(0x0304, 0x1302, Some(4588)));
+        let data = vec![23u8; 1400];
+        let mut packets = Vec::new();
+        const FLOWS: u32 = 100_000;
+        for i in 0..FLOWS {
+            let client = format!(
+                "10.{}.{}.{}:{}",
+                i >> 16,
+                (i >> 8) & 255,
+                i & 255,
+                20_000 + i % 40_000
+            );
+            let mut net = Net::new(&client, S);
+            packets.extend([net.syn(), net.syn_ack(), net.client(&ch), net.server(&sh)]);
+            packets.extend((0..6).map(|_| net.server(&data)));
+        }
+        let bytes: usize = packets.iter().map(Vec::len).sum();
+        let mut engine = Engine::default();
+        let mut found = 0u32;
+        let start = std::time::Instant::now();
+        for p in &packets {
+            found += engine.packet(Link::ETHERNET, p, 1).len() as u32;
+        }
+        let secs = start.elapsed().as_secs_f64();
+        println!(
+            "{} paquets, {:.0} Mo en {secs:.2} s : {:.2} M paquets/s, {:.1} Gbit/s, {found}/{FLOWS} connexions",
+            packets.len(),
+            bytes as f64 / 1e6,
+            packets.len() as f64 / secs / 1e6,
+            bytes as f64 * 8.0 / secs / 1e9
+        );
+        assert_eq!(found, FLOWS);
     }
 
     #[test]
