@@ -65,6 +65,8 @@ let services = [];
 let filter = "";
 let selected = "";
 const trend = [];
+/** @type {number|null} Indice au premier relevé : la courbe, elle, ne garde que les 200 derniers. */
+let opening = null;
 const blips = new Map();
 
 const keyOf = (s) => `${s.protocol}|${s.server}|${s.port}|${s.protocol === "dns" ? "" : s.name ?? ""}`;
@@ -150,7 +152,31 @@ function position(s) {
   const angle = ((h % 3600) / 3600) * 2 * Math.PI;
   const [from, to] = (VERDICTS[s.verdict] ?? VERDICTS.inconnu).ring;
   const radius = from + ((h >>> 12) % 1000) / 1000 * (to - from);
-  return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
+  return { radius, angle };
+}
+
+/** Zones à laisser libres : le centre et le nom des trois anneaux. */
+const RESERVED = [[-55, -55, 55, 55], [-60, -192, 60, -158], [-80, -327, 80, -293], [-70, -462, 70, -428]];
+
+/** Place chaque service sans superposer les points, tant que l'anneau a de la place. Dans l'ordre
+ *  des identités : un point ne bouge pas quand les priorités changent. */
+function layout(list) {
+  const places = new Map();
+  const taken = [];
+  for (const s of [...list].sort((a, b) => keyOf(a).localeCompare(keyOf(b)))) {
+    const place = position(s);
+    let x = 0, y = 0;
+    for (let tries = 0; tries < 40; tries++) {
+      const angle = place.angle + tries * 0.16;
+      x = place.radius * Math.cos(angle);
+      y = place.radius * Math.sin(angle);
+      const free = RESERVED.every(([a, b, c, d]) => x < a - 10 || x > c + 10 || y < b - 10 || y > d + 10);
+      if (free && taken.every(([a, b]) => Math.hypot(a - x, b - y) >= 30)) break;
+    }
+    taken.push([x, y]);
+    places.set(s, { x, y });
+  }
+  return places;
 }
 
 const apart = (a, b) => a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3];
@@ -159,10 +185,12 @@ function drawRadar() {
   const seen = new Set();
   // Au plus 300 points : au-delà le radar devient illisible, la liste reste complète.
   const shown = services.slice(0, 300);
-  const places = shown.map(position);
+  const at = layout(shown);
+  const places = shown.map((s) => at.get(s));
   // Les points occupent d'abord leur place : une étiquette ne doit pas en recouvrir un autre.
   const points = places.map(({ x, y }) => [x - 10, y - 10, x + 10, y + 10]);
-  const labelled = [];
+  const labelled = [...RESERVED];
+  const limit = RESERVED.length + 24;
   for (const [i, s] of shown.entries()) {
     const key = keyOf(s);
     seen.add(key);
@@ -184,7 +212,7 @@ function drawRadar() {
     const full = s.name || s.protocol === "dns" ? title(s) : `${s.protocol.toUpperCase()} ${s.server}`;
     const name = full.length > 24 ? `${full.slice(0, 23)}…` : full;
     let side = 0;
-    if (labelled.length < 14 && (!filter || filter === v.group)) {
+    if (labelled.length < limit && (!filter || filter === v.group)) {
       for (const way of x > 250 ? [-1, 1] : [1, -1]) {
         const a = x + way * 20;
         const box = [Math.min(a, a + way * name.length * 9.5), y - 14, Math.max(a, a + way * name.length * 9.5), y + 14];
@@ -248,6 +276,8 @@ function drawSummary(summary) {
     if (trend.length > 200) trend.shift();
     const points = trend.map((v, i) => `${i === 0 ? "M" : "L"}${(trend.length === 1 ? 0 : (i / (trend.length - 1)) * 200).toFixed(1)} ${(46 - (v / 100) * 44).toFixed(1)}`);
     $("trend-line").setAttribute("d", trend.length === 1 ? `${points[0]}H200` : points.join(""));
+    opening ??= index;
+    $("trend-text").textContent = opening === index ? `Indice stable à ${index} depuis l'ouverture` : `Indice passé de ${opening} à ${index} depuis l'ouverture`;
   }
 }
 
