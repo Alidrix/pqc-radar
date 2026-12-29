@@ -62,6 +62,13 @@ jobs:
           python -m pip install -q mcp
           mkdir -p work && echo 'KexAlgorithms curve25519-sha256' > work/sshd_config
           python tests/mcp_client.py "$(cygpath -m "$PWD/target/release/pqc-radar.exe")" work
+      - name: L'exécutable ne réclame aucune bibliothèque à installer
+        shell: bash
+        run: |
+          if grep -aqi 'vcruntime140' target/release/pqc-radar.exe; then
+            echo "dépend encore de VCRUNTIME140.dll" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: pqc-radar-windows-x86_64
