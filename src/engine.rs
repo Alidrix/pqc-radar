@@ -204,6 +204,8 @@ struct Tunnel {
     offered: Option<bool>,
     /// Une réponse a déjà été comptée : les suivantes sont des répétitions.
     answered: bool,
+    /// Premier répondeur vu (WireGuard) : les rôles peuvent ensuite s'inverser.
+    server: Option<SocketAddr>,
 }
 
 #[derive(Default)]
@@ -567,6 +569,7 @@ impl Engine {
         if tunnel.id != id {
             *tunnel = Tunnel {
                 id,
+                server: tunnel.server,
                 ..Tunnel::default()
             };
         }
@@ -651,10 +654,11 @@ impl Engine {
                 if tunnel.id != widen(receiver) || std::mem::replace(&mut tunnel.answered, true) {
                     return;
                 }
+                let server = *tunnel.server.get_or_insert(from);
                 out.push(Observation {
                     protocol: Protocol::Wireguard,
-                    client: Some(to),
-                    server: from,
+                    client: Some(if server == from { to } else { from }),
+                    server,
                     name: None,
                     version: None,
                     kex: Some("X25519".into()),
@@ -1340,5 +1344,32 @@ mod tests {
             }
             engine.finish(1);
         }
+    }
+
+    /// Le serveur peut lui aussi relancer une poignée de main : le service reste le même.
+    #[test]
+    fn wireguard_rekey_from_the_server_keeps_one_service() {
+        let message = |kind: u8, len: usize, at: usize, index: u32| {
+            let mut m = vec![0; len];
+            m[0] = kind;
+            m[at..at + 4].copy_from_slice(&index.to_le_bytes());
+            m
+        };
+        let mut net = Net::new("10.0.0.1:40000", "10.0.0.2:51820");
+        let mut engine = Engine::default();
+        let mut seen = Vec::new();
+        for packet in [
+            net.udp_client(&message(1, 148, 4, 7)),
+            net.udp_server(&message(2, 92, 8, 7)),
+            net.udp_server(&message(1, 148, 4, 9)),
+            net.udp_client(&message(2, 92, 8, 9)),
+        ] {
+            seen.extend(engine.packet(Link::ETHERNET, &packet, 1));
+        }
+        assert_eq!(seen.len(), 2);
+        assert!(seen.iter().all(|o| o.server.port() == 51820));
+        assert!(seen
+            .iter()
+            .all(|o| o.client.is_some_and(|c| c.port() == 40000)));
     }
 }

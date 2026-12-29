@@ -7,19 +7,19 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 
 | Essai | Contenu | Où |
 |---|---|---|
-| Tests unitaires et d'API | 67 + 8 + 1 + 3 (échanges VPN réels enregistrés) : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
+| Tests unitaires et d'API | 68 + 8 + 1 + 3 (échanges VPN réels enregistrés) : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
 | Essai réel du programme (`tests/smoke.sh`) | la console démarre, refuse sans jeton, rend rapports et CBOM, se sonde en hybride ; analyse d'une capture ; audit | CI : Linux, **Windows** |
 | Serveur MCP avec le client officiel | initialisation, 6 outils, appels, refus d'un fichier hors dossier et d'une cible interdite | CI : Linux, Windows |
-| Console dans un navigateur (`tests/ui/hud.js`) | 27 contrôles : jeton, radar, détail, filtres, exports, clavier, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
+| Console dans un navigateur (`tests/ui/hud.js`) | 29 contrôles : jeton, radar, détail, filtres, exports, clavier, étiquettes, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
 | Laboratoire (`lab/e2e.sh`) | vrais clients contre vrais serveurs, capture sur le pont : 22 services, 22 attendus (dont deux passerelles strongSwan et un WireGuard), aucune connexion vue d'un seul côté | CI : Linux |
 
 ## Faits à la main
 
 | Essai | Résultat |
 |---|---|
-| Trafic lancé hors du réseau Docker, comme depuis un autre PC | 19 services sur 19 |
+| Trafic lancé hors du réseau Docker, comme depuis un autre PC | 19 services sur 19 (les VPN ne sont pas joués de cette façon) |
 | Capture à un point de traduction d'adresses | résultats incomplets, **signalés** (18 connexions vues d'un seul côté) |
-| CBOM contre le schéma officiel CycloneDX 1.6 | conforme |
+| CBOM contre le schéma officiel CycloneDX 1.6 | conforme, VPN compris |
 | Ubuntu Server 22.04 (conteneur) | compilation, tests et essai réel réussis |
 | Service systemd (dans un conteneur 22.04 privilégié) | actif sous un compte éphémère, fichiers en 0600/0700, capture avec `NET_RAW` seul |
 | Capture volontairement bloquée pendant l'écoute | les paquets perdus par le noyau sont **signalés** |
@@ -31,6 +31,17 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 | Capteur distant vers la console | observations reçues, certificat auto-signé approuvé par `--ca` |
 | Tests aléatoires des analyseurs, un million de cas | aucun plantage |
 | `cargo audit` | aucune alerte |
+
+## VPN
+
+Vérifié contre **strongSwan 6.0** (IKEv2 hybride, IKEv2 classique, IKEv1) et **wireguard-go**,
+avec des échanges enregistrés dans `tests/fixtures/`. Ce que l'écoute ne voit pas ou ne fait pas :
+
+- la clé prépartagée de WireGuard est invisible ; une PPK IPsec est annoncée, son usage non ;
+- le verdict IKEv2 vient de la proposition retenue : l'échange `IKE_INTERMEDIATE` qui suit,
+  chiffré, n'est pas suivi ; un tunnel qui échoue ensuite est compté quand même ;
+- les renouvellements de clés IKE voyagent chiffrés ;
+- les numéros de ML-KEM dans IKEv2 viennent d'un **brouillon** IETF enregistré à l'IANA.
 
 ## Charge
 
@@ -69,6 +80,7 @@ corrigé, chaque fois avec un test quand c'est testable :
 - Aucun **écran OLED transparent** réel : le noir pur (plus de 92 % des pixels) a été mesuré sur
   des captures d'écran seulement.
 - Aucun **port miroir** physique, aucun réseau d'entreprise.
+- Aucun **boîtier VPN du commerce** (Fortinet, Palo Alto, Cisco…), aucun client mobile.
 - Capture en direct sous **Windows** (Npcap) et WSL2.
 - Aucun **audit de sécurité externe**, pas de fuzzing de longue durée.
 - Aucun utilisateur réel : les besoins viennent de [l'étude de marché](etude-de-marche.md), pas

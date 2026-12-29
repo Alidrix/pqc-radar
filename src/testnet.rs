@@ -113,9 +113,17 @@ impl Net {
     }
 
     pub fn udp_client(&mut self, data: &[u8]) -> Vec<u8> {
+        Self::udp(self.client, self.server, data)
+    }
+
+    pub fn udp_server(&mut self, data: &[u8]) -> Vec<u8> {
+        Self::udp(self.server, self.client, data)
+    }
+
+    fn udp(from: SocketAddrV4, to: SocketAddrV4, data: &[u8]) -> Vec<u8> {
         let builder = PacketBuilder::ethernet2([2; 6], [4; 6])
-            .ipv4(self.client.ip().octets(), self.server.ip().octets(), 64)
-            .udp(self.client.port(), self.server.port());
+            .ipv4(from.ip().octets(), to.ip().octets(), 64)
+            .udp(from.port(), to.port());
         let mut out = Vec::new();
         builder.write(&mut out, data).expect("paquet");
         out
