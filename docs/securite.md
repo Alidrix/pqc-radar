@@ -50,7 +50,9 @@ rapports comme tels, et informez les personnes concernées (RGPD, charte informa
 - **La déanonymisation** au sens large : PQC Radar montre des fuites (noms en clair, HTTP,
   DNS) et l'exposition à la lecture différée. Il ne masque ni les adresses IP, ni les horaires,
   ni les volumes. Pour cela : VPN, Tor, DNS chiffré.
-- **L'hôte** : un administrateur de la machine lit tout.
+- **L'hôte** : un administrateur de la machine lit tout. Sous Linux et macOS, les jetons, la clé
+  et l'inventaire ne sont lisibles que par leur propriétaire ; **sous Windows**, ils héritent des
+  droits du dossier : placez le dossier de données dans votre profil.
 - **La chaîne de publication** : binaires non signés pour l'instant.
 
 ## Recommandations de déploiement
@@ -60,7 +62,8 @@ rapports comme tels, et informez les personnes concernées (RGPD, charte informa
 3. Capteur sous un compte sans privilège avec la seule capacité `NET_RAW`
    (voir [le service systemd](../deploy/pqc-radar.service)).
 4. Remplacer le certificat auto-signé par un certificat de votre autorité interne
-   (`cert.pem` et `key.pem` du dossier de données).
+   (`cert.pem` et `key.pem` du dossier de données). Celui fabriqué au premier lancement vaut
+   825 jours ; la console avertit 30 jours avant sa fin.
 5. Renouveler un jeton : supprimer son fichier et redémarrer.
 
 ## Signaler une faille

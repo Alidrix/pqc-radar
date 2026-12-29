@@ -19,6 +19,8 @@ jobs:
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
       - run: cargo build --release --locked
+      - name: Essai réel (console, rapports, sonde, audit, capture)
+        run: tests/smoke.sh target/release/pqc-radar
       - name: Serveur MCP avec le client officiel
         run: |
           python3 -m venv /tmp/mcp && /tmp/mcp/bin/pip install -q mcp
@@ -51,6 +53,15 @@ jobs:
       # Sans la capture en direct : aucune dépendance, analyse de fichiers, sonde, console et bouclier.
       - run: cargo test --locked --no-default-features
       - run: cargo build --release --locked --no-default-features
+      - name: Essai réel sous Windows (console, rapports, sonde, audit, capture)
+        shell: bash
+        run: tests/smoke.sh target/release/pqc-radar.exe
+      - name: Serveur MCP sous Windows avec le client officiel
+        shell: bash
+        run: |
+          python -m pip install -q mcp
+          mkdir -p work && echo 'KexAlgorithms curve25519-sha256' > work/sshd_config
+          python tests/mcp_client.py "$(cygpath -m "$PWD/target/release/pqc-radar.exe")" work
       - uses: actions/upload-artifact@v7
         with:
           name: pqc-radar-windows-x86_64
