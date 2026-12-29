@@ -1,0 +1,760 @@
+//! Des paquets aux observations : suivi des flux TCP, des connexions QUIC et des requêtes en clair.
+//! Toutes les tables et tous les tampons sont bornés : un trafic hostile ne doit pas faire grossir
+//! le capteur sans limite.
+
+use crate::algo;
+use crate::model::{Blocker, Observation, Protocol, Verdict};
+use crate::proto::{dns, http, quic, ssh, tls};
+use etherparse::{NetSlice, SlicedPacket, TransportSlice};
+use std::collections::{BTreeMap, HashMap};
+use std::net::{IpAddr, SocketAddr};
+
+pub const MAX_FLOWS: usize = 50_000;
+const MAX_STREAM: usize = 64 * 1024;
+const MAX_PENDING_SEGMENTS: usize = 64;
+const MAX_CRYPTO: usize = 32 * 1024;
+
+/// Type de liaison d'une capture (valeurs DLT / LINKTYPE).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Link(pub u16);
+
+impl Link {
+    pub const ETHERNET: Link = Link(1);
+
+    pub fn supported(self) -> bool {
+        matches!(self.0, 0 | 1 | 12 | 14 | 101 | 113 | 228 | 229 | 276)
+    }
+
+    fn slice(self, data: &[u8]) -> Option<SlicedPacket<'_>> {
+        match self.0 {
+            1 => SlicedPacket::from_ethernet(data).ok(),
+            0 => SlicedPacket::from_ip(data.get(4..)?).ok(),
+            113 => SlicedPacket::from_ip(data.get(16..)?).ok(),
+            276 => SlicedPacket::from_ip(data.get(20..)?).ok(),
+            12 | 14 | 101 | 228 | 229 => SlicedPacket::from_ip(data).ok(),
+            _ => None,
+        }
+    }
+}
+
+type Pair = (SocketAddr, SocketAddr);
+
+fn pair(a: SocketAddr, b: SocketAddr) -> Pair {
+    if a <= b {
+        (a, b)
+    } else {
+        (b, a)
+    }
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Kind {
+    Unknown,
+    Tls,
+    Ssh,
+    Http,
+    Done,
+}
+
+struct Direction {
+    kind: Kind,
+    /// Numéro de séquence du premier octet du tampon, une fois connu.
+    start: Option<u32>,
+    data: Vec<u8>,
+    pending: BTreeMap<u32, Vec<u8>>,
+}
+
+impl Direction {
+    fn new(start: Option<u32>) -> Self {
+        Direction {
+            kind: Kind::Unknown,
+            start,
+            data: Vec::new(),
+            pending: BTreeMap::new(),
+        }
+    }
+
+    fn done(&mut self) {
+        self.kind = Kind::Done;
+        self.data = Vec::new();
+        self.pending = BTreeMap::new();
+    }
+
+    /// Ajoute un segment, en remettant dans l'ordre ceux arrivés trop tôt.
+    fn push(&mut self, seq: u32, payload: &[u8]) {
+        let start = *self.start.get_or_insert(seq);
+        let offset = seq.wrapping_sub(start);
+        // Au-delà du tampon : soit une retransmission ancienne (offset « négatif »), soit trop loin.
+        if offset as usize > MAX_STREAM {
+            return;
+        }
+        if offset as usize > self.data.len() {
+            if self.pending.len() < MAX_PENDING_SEGMENTS {
+                self.pending.insert(offset, payload.to_vec());
+            }
+            return;
+        }
+        self.append(offset as usize, payload);
+        while let Some(entry) = self.pending.first_entry() {
+            if *entry.key() as usize > self.data.len() {
+                break;
+            }
+            let (offset, segment) = entry.remove_entry();
+            self.append(offset as usize, &segment);
+        }
+    }
+
+    fn append(&mut self, offset: usize, payload: &[u8]) {
+        let skip = self.data.len() - offset;
+        if let Some(new) = payload.get(skip..) {
+            let room = MAX_STREAM - self.data.len().min(MAX_STREAM);
+            self.data.extend_from_slice(&new[..new.len().min(room)]);
+        }
+    }
+
+    fn full(&self) -> bool {
+        self.data.len() >= MAX_STREAM
+    }
+}
+
+#[derive(Default)]
+struct Connection {
+    client: Option<SocketAddr>,
+    hello: Option<tls::ClientHello>,
+    ssh: Vec<(SocketAddr, ssh::KexInit)>,
+}
+
+#[derive(Default)]
+struct CryptoStream {
+    data: Vec<u8>,
+    pending: BTreeMap<usize, Vec<u8>>,
+}
+
+impl CryptoStream {
+    fn push(&mut self, offset: usize, bytes: &[u8]) {
+        if offset >= MAX_CRYPTO || self.pending.len() >= MAX_PENDING_SEGMENTS {
+            return;
+        }
+        self.pending.insert(offset, bytes.to_vec());
+        while let Some(entry) = self.pending.first_entry() {
+            if *entry.key() > self.data.len() {
+                break;
+            }
+            let (offset, segment) = entry.remove_entry();
+            if let Some(new) = segment.get(self.data.len() - offset..) {
+                let room = MAX_CRYPTO - self.data.len().min(MAX_CRYPTO);
+                self.data.extend_from_slice(&new[..new.len().min(room)]);
+            }
+        }
+    }
+}
+
+struct QuicConnection {
+    client: SocketAddr,
+    /// Identifiant choisi par le client, dont dérivent les clés Initial des deux sens.
+    dcid: Vec<u8>,
+    from_client: CryptoStream,
+    from_server: CryptoStream,
+    hello: Option<tls::ClientHello>,
+    done: bool,
+}
+
+#[derive(Default)]
+pub struct Engine {
+    directions: HashMap<Pair, Direction>,
+    connections: HashMap<Pair, Connection>,
+    quic: HashMap<Pair, QuicConnection>,
+    pub packets: u64,
+}
+
+impl Engine {
+    pub fn packet(&mut self, link: Link, bytes: &[u8], ts: u64) -> Vec<Observation> {
+        self.packets += 1;
+        let mut out = Vec::new();
+        let Some(sliced) = link.slice(bytes) else {
+            return out;
+        };
+        let (src, dst): (IpAddr, IpAddr) = match sliced.net {
+            Some(NetSlice::Ipv4(v4)) => (
+                v4.header().source_addr().into(),
+                v4.header().destination_addr().into(),
+            ),
+            Some(NetSlice::Ipv6(v6)) => (
+                v6.header().source_addr().into(),
+                v6.header().destination_addr().into(),
+            ),
+            None => return out,
+        };
+        match sliced.transport {
+            Some(TransportSlice::Tcp(tcp)) => {
+                let from = SocketAddr::new(src, tcp.source_port());
+                let to = SocketAddr::new(dst, tcp.destination_port());
+                if tcp.syn() {
+                    self.open(from, to, tcp.ack(), tcp.sequence_number().wrapping_add(1));
+                    return out;
+                }
+                if !tcp.payload().is_empty() {
+                    self.segment(from, to, tcp.sequence_number(), tcp.payload(), ts, &mut out);
+                }
+                if tcp.fin() || tcp.rst() {
+                    self.close(from, to, tcp.rst(), ts, &mut out);
+                }
+            }
+            Some(TransportSlice::Udp(udp)) => {
+                let from = SocketAddr::new(src, udp.source_port());
+                let to = SocketAddr::new(dst, udp.destination_port());
+                self.datagram(from, to, udp.payload(), ts, &mut out);
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// Fin de capture : rend ce qui était encore en attente.
+    pub fn finish(&mut self, ts: u64) -> Vec<Observation> {
+        let mut out = Vec::new();
+        let waiting: Vec<Pair> = self
+            .directions
+            .iter()
+            .filter(|(_, d)| d.kind == Kind::Tls)
+            .map(|(k, _)| *k)
+            .collect();
+        for (from, to) in waiting {
+            self.inspect(from, to, true, ts, &mut out);
+        }
+        self.directions.clear();
+        self.connections.clear();
+        self.quic.clear();
+        out
+    }
+
+    fn open(&mut self, from: SocketAddr, to: SocketAddr, is_reply: bool, start: u32) {
+        self.trim();
+        self.directions
+            .insert((from, to), Direction::new(Some(start)));
+        let client = if is_reply { to } else { from };
+        if !is_reply {
+            self.connections.remove(&pair(from, to));
+        }
+        self.connections.entry(pair(from, to)).or_default().client = Some(client);
+    }
+
+    fn close(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        reset: bool,
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        if self
+            .directions
+            .get(&(from, to))
+            .is_some_and(|d| d.kind == Kind::Tls)
+        {
+            self.inspect(from, to, true, ts, out);
+        }
+        self.directions.remove(&(from, to));
+        if reset {
+            self.directions.remove(&(to, from));
+        }
+        if reset || !self.directions.contains_key(&(to, from)) {
+            self.connections.remove(&pair(from, to));
+        }
+    }
+
+    fn trim(&mut self) {
+        if self.directions.len() >= MAX_FLOWS {
+            self.directions.retain(|_, d| d.kind != Kind::Done);
+            if self.directions.len() >= MAX_FLOWS * 3 / 4 {
+                self.directions.clear();
+            }
+        }
+        if self.connections.len() >= MAX_FLOWS {
+            self.connections.clear();
+        }
+    }
+
+    fn segment(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        seq: u32,
+        payload: &[u8],
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        if to.port() == 53 {
+            // DNS sur TCP : chaque message est précédé de sa longueur.
+            let name = payload.get(2..).and_then(dns::query_name);
+            if let Some(name) = name {
+                out.push(clear(Protocol::Dns, from, to, Some(name), ts));
+            }
+            return;
+        }
+        if !self.directions.contains_key(&(from, to)) {
+            // Sans SYN observé, on ne suit que les flux qui commencent par un début reconnaissable.
+            if detect(payload) == Kind::Unknown {
+                return;
+            }
+            self.trim();
+            self.directions.insert((from, to), Direction::new(None));
+        }
+        let Some(direction) = self.directions.get_mut(&(from, to)) else {
+            return;
+        };
+        if direction.kind == Kind::Done {
+            return;
+        }
+        direction.push(seq, payload);
+        if direction.kind == Kind::Unknown {
+            direction.kind = detect(&direction.data);
+            // Des octets suffisants et aucun protocole reconnu : ce flux ne nous intéresse pas.
+            if direction.kind == Kind::Unknown && direction.data.len() >= 64 {
+                direction.done();
+                return;
+            }
+        }
+        let full = direction.full();
+        self.inspect(from, to, full, ts, out);
+    }
+
+    fn inspect(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        last_chance: bool,
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        let Some(direction) = self.directions.get_mut(&(from, to)) else {
+            return;
+        };
+        let conn = self.connections.entry(pair(from, to)).or_default();
+        match direction.kind {
+            Kind::Tls => match tls::parse_records(&direction.data, last_chance) {
+                Some(tls::Hello::Client(hello)) => {
+                    conn.client = Some(from);
+                    conn.hello = Some(hello);
+                    direction.done();
+                }
+                Some(tls::Hello::Server(server)) => {
+                    out.push(tls_observation(
+                        Protocol::Tls,
+                        to,
+                        from,
+                        conn.hello.as_ref(),
+                        &server,
+                        ts,
+                    ));
+                    conn.hello = None;
+                    direction.done();
+                }
+                None if last_chance => direction.done(),
+                None => {}
+            },
+            Kind::Ssh => {
+                if let Some(kex) = ssh::parse(&direction.data) {
+                    direction.done();
+                    conn.ssh.retain(|(who, _)| *who != from);
+                    conn.ssh.push((from, kex));
+                    if conn.ssh.len() == 2 {
+                        out.extend(ssh_observation(conn, ts));
+                        conn.ssh.clear();
+                    }
+                } else if last_chance {
+                    direction.done();
+                }
+            }
+            Kind::Http => match http::host(&direction.data) {
+                Some(host) => {
+                    out.push(clear(Protocol::Http, from, to, host, ts));
+                    direction.done();
+                }
+                None if last_chance || direction.data.len() > http::MAX_HEAD => direction.done(),
+                None => {}
+            },
+            Kind::Unknown | Kind::Done => {}
+        }
+    }
+
+    fn datagram(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        payload: &[u8],
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        if to.port() == 53 {
+            if let Some(name) = dns::query_name(payload) {
+                out.push(clear(Protocol::Dns, from, to, Some(name), ts));
+            }
+            return;
+        }
+        for packet in quic::initials(payload) {
+            self.quic_initial(from, to, &packet, ts, out);
+        }
+    }
+
+    fn quic_initial(
+        &mut self,
+        from: SocketAddr,
+        to: SocketAddr,
+        packet: &quic::Initial<'_>,
+        ts: u64,
+        out: &mut Vec<Observation>,
+    ) {
+        let key = pair(from, to);
+        let open = |dcid: &[u8], server: bool| {
+            quic::initial_keys(packet.version, dcid, server).and_then(|k| quic::open(packet, &k))
+        };
+        let known = self.quic.get(&key).map(|c| (c.client, c.dcid.clone()));
+        let (plain, from_server) = match known {
+            Some((client, dcid)) if client != from => match open(&dcid, true) {
+                Some(p) => (p, true),
+                None => return,
+            },
+            known => {
+                // Même identifiant que la connexion connue, ou nouvelle connexion (y compris après Retry).
+                let same = known.and_then(|(_, dcid)| open(&dcid, false));
+                match same {
+                    Some(p) => (p, false),
+                    None => {
+                        let Some(p) = open(packet.dcid, false) else {
+                            return;
+                        };
+                        if quic::crypto_frames(&p).is_empty() {
+                            return;
+                        }
+                        if self.quic.len() >= MAX_FLOWS / 10 {
+                            self.quic.clear();
+                        }
+                        self.quic.insert(
+                            key,
+                            QuicConnection {
+                                client: from,
+                                dcid: packet.dcid.to_vec(),
+                                from_client: CryptoStream::default(),
+                                from_server: CryptoStream::default(),
+                                hello: None,
+                                done: false,
+                            },
+                        );
+                        (p, false)
+                    }
+                }
+            }
+        };
+        let Some(conn) = self.quic.get_mut(&key) else {
+            return;
+        };
+        if conn.done {
+            return;
+        }
+        let stream = if from_server {
+            &mut conn.from_server
+        } else {
+            &mut conn.from_client
+        };
+        for (offset, bytes) in quic::crypto_frames(&plain) {
+            stream.push(offset, bytes);
+        }
+        match tls::parse_messages(&stream.data, false) {
+            Some(tls::Hello::Client(hello)) if !from_server => conn.hello = Some(hello),
+            Some(tls::Hello::Server(server)) if from_server => {
+                out.push(tls_observation(
+                    Protocol::Quic,
+                    conn.client,
+                    from,
+                    conn.hello.as_ref(),
+                    &server,
+                    ts,
+                ));
+                conn.done = true;
+                conn.from_client = CryptoStream::default();
+                conn.from_server = CryptoStream::default();
+            }
+            _ => {}
+        }
+    }
+}
+
+fn detect(data: &[u8]) -> Kind {
+    if tls::looks_like_tls(data) {
+        Kind::Tls
+    } else if ssh::looks_like_ssh(data) {
+        Kind::Ssh
+    } else if http::looks_like_http(data) {
+        Kind::Http
+    } else {
+        Kind::Unknown
+    }
+}
+
+fn clear(
+    protocol: Protocol,
+    client: SocketAddr,
+    server: SocketAddr,
+    name: Option<String>,
+    ts: u64,
+) -> Observation {
+    Observation {
+        protocol,
+        client: Some(client),
+        server,
+        name,
+        version: None,
+        kex: None,
+        cipher: None,
+        verdict: Verdict::Clear,
+        blocker: None,
+        ts,
+    }
+}
+
+pub fn version_label(version: u16) -> &'static str {
+    match version {
+        0x0304 => "1.3",
+        0x0303 => "1.2",
+        0x0302 => "1.1",
+        0x0301 => "1.0",
+        0x0300 => "SSL 3.0",
+        _ => "?",
+    }
+}
+
+/// Verdict d'un échange TLS négocié.
+pub fn tls_verdict(version: u16, suite: u16, group: Option<u16>) -> Verdict {
+    if version < 0x0303 || algo::is_rsa_key_exchange(suite) {
+        Verdict::Obsolete
+    } else if let Some(g) = group {
+        algo::group_verdict(g)
+    } else if version < 0x0304 {
+        // TLS 1.2 ne sait pas négocier d'échange post-quantique.
+        Verdict::Classic
+    } else {
+        Verdict::Unknown
+    }
+}
+
+fn tls_observation(
+    protocol: Protocol,
+    client: SocketAddr,
+    server: SocketAddr,
+    hello: Option<&tls::ClientHello>,
+    reply: &tls::ServerHello,
+    ts: u64,
+) -> Observation {
+    let verdict = tls_verdict(reply.version, reply.suite, reply.group);
+    let kex = match reply.group {
+        Some(g) => Some(algo::group_name(g)),
+        None if algo::is_rsa_key_exchange(reply.suite) => Some("RSA".into()),
+        None => None,
+    };
+    let blocker = hello
+        .filter(|_| !verdict.is_quantum_safe() && verdict != Verdict::Unknown)
+        .map(|c| {
+            if c.groups
+                .iter()
+                .any(|&g| algo::group_verdict(g).is_quantum_safe())
+            {
+                Blocker::Serveur
+            } else {
+                Blocker::Client
+            }
+        });
+    Observation {
+        protocol,
+        client: Some(client),
+        server,
+        name: hello.and_then(|c| c.sni.clone()),
+        version: Some(version_label(reply.version).into()),
+        kex,
+        cipher: Some(algo::cipher_name(reply.suite)),
+        verdict,
+        blocker,
+        ts,
+    }
+}
+
+fn ssh_observation(conn: &Connection, ts: u64) -> Option<Observation> {
+    let [(a, first), (b, second)] = conn.ssh.as_slice() else {
+        return None;
+    };
+    // Le client est celui qui a ouvert la connexion ; à défaut, celui qui a le port le plus élevé.
+    let a_is_client = match conn.client {
+        Some(c) => c == *a,
+        None => a.port() > b.port(),
+    };
+    let ((client, ck), (server, sk)) = if a_is_client {
+        ((a, first), (b, second))
+    } else {
+        ((b, second), (a, first))
+    };
+    let chosen = ssh::negotiate(ck, sk)?;
+    let verdict = algo::ssh_verdict(chosen)?;
+    let blocker = (!verdict.is_quantum_safe()).then(|| {
+        if ck
+            .kex
+            .iter()
+            .any(|k| algo::ssh_verdict(k).is_some_and(Verdict::is_quantum_safe))
+        {
+            Blocker::Serveur
+        } else {
+            Blocker::Client
+        }
+    });
+    Some(Observation {
+        protocol: Protocol::Ssh,
+        client: Some(*client),
+        server: *server,
+        name: sk.software.clone(),
+        version: Some("2.0".into()),
+        kex: Some(chosen.to_string()),
+        cipher: None,
+        verdict,
+        blocker,
+        ts,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testnet::{Net, C, S};
+
+    fn run(packets: &[Vec<u8>]) -> Vec<Observation> {
+        let mut engine = Engine::default();
+        let mut out: Vec<_> = packets
+            .iter()
+            .flat_map(|p| engine.packet(Link::ETHERNET, p, 1))
+            .collect();
+        out.extend(engine.finish(1));
+        out
+    }
+
+    fn tls_exchange(
+        client_groups: &[u16],
+        version: u16,
+        suite: u16,
+        group: Option<u16>,
+    ) -> Observation {
+        let ch = tls::build::record(&tls::build::client_hello("lab.local", client_groups));
+        let sh = tls::build::record(&tls::build::server_hello(version, suite, group));
+        let mut net = Net::new(C, S);
+        let packets = [net.syn(), net.syn_ack(), net.client(&ch), net.server(&sh)];
+        let out = run(&packets);
+        assert_eq!(out.len(), 1, "{out:?}");
+        out.into_iter().next().unwrap()
+    }
+
+    #[test]
+    fn hybrid_connection() {
+        let o = tls_exchange(&[4588, 29], 0x0304, 0x1302, Some(4588));
+        assert_eq!(o.verdict, Verdict::Hybrid);
+        assert_eq!(o.blocker, None);
+        assert_eq!(o.name.as_deref(), Some("lab.local"));
+        assert_eq!(o.client, Some(C.parse().unwrap()));
+    }
+
+    #[test]
+    fn blocker_is_identified() {
+        assert_eq!(
+            tls_exchange(&[4588, 29], 0x0304, 0x1302, Some(29)).blocker,
+            Some(Blocker::Serveur)
+        );
+        assert_eq!(
+            tls_exchange(&[29], 0x0304, 0x1302, Some(29)).blocker,
+            Some(Blocker::Client)
+        );
+    }
+
+    #[test]
+    fn obsolete_versions_and_rsa() {
+        assert_eq!(
+            tls_exchange(&[29], 0x0301, 0x002f, None).verdict,
+            Verdict::Obsolete
+        );
+        let rsa = tls_exchange(&[29], 0x0303, 0x009c, None);
+        assert_eq!(
+            (rsa.verdict, rsa.kex.as_deref()),
+            (Verdict::Obsolete, Some("RSA"))
+        );
+    }
+
+    #[test]
+    fn reorders_segments() {
+        let ch = tls::build::record(&tls::build::client_hello("lab.local", &[4588]));
+        let sh = tls::build::record(&tls::build::server_hello(0x0304, 0x1302, Some(4588)));
+        let mut net = Net::new(C, S);
+        let (syn, ack) = (net.syn(), net.syn_ack());
+        let first = net.client(&ch[..10]);
+        let second = net.client(&ch[10..40]);
+        let third = net.client(&ch[40..]);
+        let reply = net.server(&sh);
+        // Ordre mélangé, avec un doublon.
+        let out = run(&[syn, ack, third, first.clone(), first, second, reply]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].name.as_deref(), Some("lab.local"));
+    }
+
+    #[test]
+    fn ssh_negotiation_in_both_orders() {
+        let new = ssh::build(
+            "SSH-2.0-OpenSSH_10.0",
+            &["mlkem768x25519-sha256", "curve25519-sha256"],
+        );
+        let old = ssh::build("SSH-2.0-OpenSSH_8.9p1", &["curve25519-sha256"]);
+        for server_first in [false, true] {
+            let mut net = Net::new(C, "10.0.0.2:22");
+            let (syn, ack) = (net.syn(), net.syn_ack());
+            let c = net.client(&new);
+            let s = net.server(&old);
+            let data = if server_first { [s, c] } else { [c, s] };
+            let out = run(&[vec![syn, ack], data.to_vec()].concat());
+            assert_eq!(out.len(), 1);
+            assert_eq!(out[0].verdict, Verdict::Classic);
+            assert_eq!(out[0].blocker, Some(Blocker::Serveur));
+            assert_eq!(out[0].name.as_deref(), Some("OpenSSH_8.9p1"));
+        }
+    }
+
+    #[test]
+    fn clear_dns_and_http() {
+        let mut dns_net = Net::new(C, "10.0.0.53:53");
+        let mut web = Net::new(C, "10.0.0.2:80");
+        let out = run(&[
+            dns_net.udp_client(&dns::build("intra.lab")),
+            web.syn(),
+            web.client(b"GET /x HTTP/1.1\r\nHost: intra.lab\r\n\r\n"),
+        ]);
+        let got: Vec<_> = out
+            .iter()
+            .map(|o| (o.protocol, o.verdict, o.name.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (Protocol::Dns, Verdict::Clear, Some("intra.lab")),
+                (Protocol::Http, Verdict::Clear, Some("intra.lab"))
+            ]
+        );
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn random_payloads_never_panic(chunks in proptest::collection::vec((0u32..5000, proptest::collection::vec(proptest::num::u8::ANY, 0..300), proptest::bool::ANY), 0..30), head in 0usize..4) {
+            let prefix: [&[u8]; 4] = [b"\x16\x03\x03", b"SSH-2.0-x\r\n", b"GET ", b""];
+            let mut net = Net::new(C, S);
+            let mut engine = Engine::default();
+            engine.packet(Link::ETHERNET, &net.syn(), 1);
+            engine.packet(Link::ETHERNET, &net.client(prefix[head]), 1);
+            for (seq, data, client) in chunks {
+                let p = net.raw(client, seq, &data);
+                engine.packet(Link::ETHERNET, &p, 1);
+            }
+            engine.finish(1);
+        }
+    }
+}

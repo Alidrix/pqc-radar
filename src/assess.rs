@@ -1,0 +1,113 @@
+//! Ce qu'il faut faire : indice d'exposition, priorité et action proposée par service.
+
+use crate::inventory::Service;
+use crate::model::{Blocker, Protocol, Verdict};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    Ok,
+    Verifier,
+    Moyenne,
+    Haute,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Advice {
+    pub priority: Priority,
+    pub action: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Summary {
+    /// 0 = rien d'exposé, 100 = tout est en clair ou obsolète. Absent sans observation.
+    pub index: Option<u32>,
+    pub services: usize,
+    pub quantum_safe: usize,
+    pub classic: usize,
+    pub obsolete: usize,
+    pub clear: usize,
+    pub unknown: usize,
+    pub regressions: u32,
+}
+
+pub fn summary(services: &[Service]) -> Summary {
+    let mut s = Summary {
+        services: services.len(),
+        ..Summary::default()
+    };
+    let mut total = 0u64;
+    for service in services {
+        total += u64::from(service.verdict.weight());
+        s.regressions += service.regressions;
+        match service.verdict {
+            Verdict::PostQuantum | Verdict::Hybrid => s.quantum_safe += 1,
+            Verdict::Classic => s.classic += 1,
+            Verdict::Obsolete => s.obsolete += 1,
+            Verdict::Clear => s.clear += 1,
+            Verdict::Unknown => s.unknown += 1,
+        }
+    }
+    // Moyenne des poids par service : un service très bavard ne masque pas les autres.
+    let n = services.len() as u64;
+    s.index = (n > 0).then(|| ((total + n / 2) / n) as u32);
+    s
+}
+
+pub fn advise(protocol: Protocol, verdict: Verdict, blocker: Option<Blocker>) -> Advice {
+    use Priority::*;
+    let (priority, action) = match (verdict, protocol, blocker) {
+        (Verdict::PostQuantum | Verdict::Hybrid, ..) => (Ok, "Aucune action sur l'échange de clés."),
+        (Verdict::Clear, Protocol::Dns, _) => (
+            Haute,
+            "Chiffrer le DNS (DoT ou DoH) vers un résolveur de confiance : les noms consultés sont lisibles.",
+        ),
+        (Verdict::Clear, ..) => (Haute, "Passer le service en HTTPS et rediriger HTTP : tout est lisible et modifiable."),
+        (Verdict::Obsolete, Protocol::Ssh, _) => (Haute, "Retirer les échanges de clés SHA-1 de sshd_config."),
+        (Verdict::Obsolete, ..) => (
+            Haute,
+            "Désactiver TLS antérieur à 1.2 et les suites à échange de clés RSA (aucune confidentialité persistante).",
+        ),
+        (Verdict::Classic, Protocol::Ssh, Some(Blocker::Client)) => {
+            (Moyenne, "Mettre à jour les clients SSH (OpenSSH 9.9 ou plus récent).")
+        }
+        (Verdict::Classic, Protocol::Ssh, _) => {
+            (Moyenne, "Mettre à jour le serveur SSH (OpenSSH 9.9+ : mlkem768x25519-sha256) et vérifier KexAlgorithms.")
+        }
+        (Verdict::Classic, _, Some(Blocker::Serveur)) => (
+            Moyenne,
+            "Côté serveur : activer X25519MLKEM768 (OpenSSL 3.5+) ou placer le bouclier PQC Radar devant le service.",
+        ),
+        (Verdict::Classic, _, Some(Blocker::Client)) => (
+            Moyenne,
+            "Côté client : mettre à jour navigateurs et bibliothèques, puis vérifier le serveur avec la sonde.",
+        ),
+        (Verdict::Classic, ..) => (Moyenne, "Vérifier le serveur avec la sonde active, puis activer l'hybride."),
+        (Verdict::Unknown, ..) => (Verifier, "Algorithme non reconnu : vérifier manuellement."),
+    };
+    Advice { priority, action }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn index_bounds() {
+        assert_eq!(summary(&[]).index, None);
+        assert_eq!(
+            advise(Protocol::Tls, Verdict::Hybrid, None).priority,
+            Priority::Ok
+        );
+        assert_eq!(
+            advise(Protocol::Http, Verdict::Clear, None).priority,
+            Priority::Haute
+        );
+        assert!(
+            advise(Protocol::Tls, Verdict::Classic, Some(Blocker::Serveur))
+                .action
+                .contains("serveur")
+        );
+    }
+}
