@@ -1,0 +1,4 @@
+# Windows : bibliothèque C liée dans l'exécutable, qui démarre ainsi sur un poste neuf
+# sans « VCRUNTIME140.dll introuvable ».
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

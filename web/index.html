@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>PQC Radar</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="stage">
+  <header class="chrome">
+    <div class="brand">
+      <img src="/icon.svg" alt="" width="34" height="34">
+      <div><strong>PQC RADAR</strong><span id="source">connexion…</span></div>
+    </div>
+    <div id="demo" class="demo" hidden>DÉMONSTRATION : DONNÉES FICTIVES</div>
+    <div id="offline" class="demo bad" hidden>CONSOLE INJOIGNABLE</div>
+    <div class="clock"><span id="clock">--:--:--</span><span id="count">0 observation</span></div>
+    <nav aria-label="Affichage">
+      <button type="button" id="b-clear" aria-pressed="false" title="Mode écran transparent (T)">Transparent</button>
+      <button type="button" id="b-mirror" aria-pressed="false" title="Image en miroir pour projection sur vitre (M)">Miroir</button>
+      <button type="button" id="b-voice" aria-pressed="false" title="Annonces vocales avec une voix locale (V)">Voix</button>
+      <button type="button" id="b-full" title="Plein écran (F)">Plein écran</button>
+      <label class="light">Lumière <input type="range" id="light" min="40" max="100" value="100"></label>
+    </nav>
+  </header>
+
+  <main>
+    <section class="panel" id="left" aria-label="Synthèse">
+      <h2>Exposition</h2>
+      <svg id="gauge" viewBox="-110 -110 220 190" role="img" aria-labelledby="index-label">
+        <path class="track" d="M-63.6 63.6 A90 90 0 1 1 63.6 63.6"/>
+        <path id="arc" d="M-63.6 63.6 A90 90 0 1 1 63.6 63.6" pathLength="100" stroke-dasharray="0 100"/>
+        <text id="index" y="12">—</text>
+        <text class="unit" y="40">sur 100</text>
+      </svg>
+      <p id="index-label" class="hint">100 = tout est lisible dès aujourd'hui</p>
+      <ul id="verdicts" aria-label="Filtrer par verdict"></ul>
+      <h2>Tendance</h2>
+      <svg id="trend" viewBox="0 0 200 48" preserveAspectRatio="none" role="img" aria-label="Indice d'exposition depuis l'ouverture de la page"><path id="trend-line" d=""/></svg>
+      <p id="trend-text" class="hint"></p>
+      <p id="regressions" class="hint">Aucune régression</p>
+    </section>
+
+    <section id="center" aria-label="Radar des services">
+      <svg id="radar" viewBox="-500 -500 1000 1000" role="group" aria-label="Services observés : plus un point est proche du centre, plus il est exposé">
+        <g id="grid"></g>
+        <g id="sweep"></g>
+        <g id="blips"></g>
+      </svg>
+      <p id="empty" class="hint">En attente de trafic…</p>
+    </section>
+
+    <section class="panel" id="right" aria-label="Priorités et activité">
+      <h2>À traiter</h2>
+      <ol id="todo"></ol>
+      <h2>Flux en direct</h2>
+      <ul id="feed" aria-live="off"></ul>
+    </section>
+  </main>
+
+  <footer class="chrome">
+    <form id="command" autocomplete="off">
+      <label for="cmd">›</label>
+      <input id="cmd" type="text" spellcheck="false" autocapitalize="none" placeholder="sonde intranet.local:443 · ssh serveur · aide">
+      <button type="submit">Exécuter</button>
+    </form>
+    <output id="answer" aria-live="polite"></output>
+    <div class="exports">
+      <button type="button" data-get="/api/report/direction" data-name="pqc-radar-direction.html">Rapport direction</button>
+      <button type="button" data-get="/api/report/technique" data-name="pqc-radar-technique.html">Annexe technique</button>
+      <button type="button" data-get="/api/cbom" data-name="pqc-radar.cbom.json">CBOM</button>
+    </div>
+  </footer>
+
+  <aside id="detail" hidden aria-label="Détail du service">
+    <button type="button" id="close" aria-label="Fermer">×</button>
+    <h3 id="d-title"></h3>
+    <p id="d-badge"></p>
+    <dl id="d-facts"></dl>
+    <p id="d-action"></p>
+    <button type="button" id="d-probe">Sonder ce service</button>
+  </aside>
+
+  <form id="login" hidden>
+    <h3>Jeton de console</h3>
+    <p class="hint">Il s'affiche au lancement de <code>pqc-radar run</code>, après le signe #.</p>
+    <input id="token" type="password" autocomplete="current-password" aria-label="Jeton">
+    <button type="submit">Ouvrir</button>
+  </form>
+</div>
+<script src="/app.js" defer></script>
+</body>
+</html>

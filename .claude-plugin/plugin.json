@@ -1,0 +1,14 @@
+{
+  "name": "pqc-radar",
+  "version": "0.2.0",
+  "description": "Inventaire post-quantique et fuites de métadonnées : sonde TLS et SSH, analyse de captures (VPN compris), audit de configurations. Le binaire pqc-radar doit être installé.",
+  "author": { "name": "Alidrix" },
+  "repository": "https://github.com/Alidrix/pqc-radar",
+  "keywords": ["post-quantum", "pqc", "tls", "cbom", "nis2"],
+  "mcpServers": {
+    "pqc-radar": {
+      "command": "pqc-radar",
+      "args": ["mcp", "--data-dir", "."]
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Les scripts du laboratoire tournent sous Linux : jamais de CRLF, même cloné sous Windows.
+* text=auto eol=lf
+*.pcap binary
+*.png binary
