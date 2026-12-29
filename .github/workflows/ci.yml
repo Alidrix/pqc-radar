@@ -1,0 +1,72 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y libpcap-dev
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Serveur MCP avec le client officiel
+        run: |
+          python3 -m venv /tmp/mcp && /tmp/mcp/bin/pip install -q mcp
+          mkdir -p /tmp/work && echo 'KexAlgorithms curve25519-sha256' > /tmp/work/sshd_config
+          /tmp/mcp/bin/python tests/mcp_client.py "$PWD/target/release/pqc-radar" /tmp/work
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Console dans un navigateur
+        run: |
+          npm install --prefix /tmp/pw playwright@1 >/dev/null
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium >/dev/null
+          ./target/release/pqc-radar run --demo --data /tmp/demo > /tmp/console.log 2>&1 &
+          sleep 3
+          NODE_PATH=/tmp/pw/node_modules node tests/ui/hud.js https://127.0.0.1:8443 /tmp/demo/console.token /tmp/captures
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pqc-radar-linux-x86_64
+          path: target/release/pqc-radar
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: captures-console
+          path: /tmp/captures
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      # Sans la capture en direct : aucune dépendance, analyse de fichiers, sonde, console et bouclier.
+      - run: cargo test --locked --no-default-features
+      - run: cargo build --release --locked --no-default-features
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pqc-radar-windows-x86_64
+          path: target/release/pqc-radar.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo test --locked
+
+  laboratoire:
+    runs-on: ubuntu-latest
+    needs: linux
+    steps:
+      - uses: actions/checkout@v6
+      - run: lab/e2e.sh
+      - if: failure()
+        run: docker compose logs --tail 80
