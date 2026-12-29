@@ -4,6 +4,7 @@
 
 use crate::assess::{advise, summary};
 use crate::inventory::{Inventory, Service};
+use crate::model::clean_token;
 use crate::probe::{self, Allow};
 use crate::{algo, audit, capture};
 use anyhow::{bail, ensure, Context, Result};
@@ -38,8 +39,8 @@ pub fn definitions() -> Vec<(&'static str, &'static str, Value)> {
          json!({ "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] })),
         ("probe_tls", "Ouvre une poignée de main TLS avec un serveur autorisé et dit si l'échange de clés et le certificat sont post-quantiques.", target(443)),
         ("probe_ssh", "Lit les échanges de clés proposés par un serveur SSH autorisé.", target(22)),
-        ("analyze_pcap", "Analyse un fichier de capture (pcap ou pcapng) du dossier de travail : services, verdicts et actions.", file("Chemin du fichier dans le dossier de travail")),
-        ("audit_config", "Audite un fichier de configuration nginx, Apache, sshd, HAProxy ou openssl.cnf du dossier de travail.", file("Chemin du fichier dans le dossier de travail")),
+        ("analyze_pcap", "Analyse un fichier de capture (pcap ou pcapng) du dossier de travail : services, verdicts et actions.", file("Nom du fichier, relatif au dossier de travail (exemple : sshd_config)")),
+        ("audit_config", "Audite un fichier de configuration nginx, Apache, sshd, HAProxy ou openssl.cnf du dossier de travail.", file("Nom du fichier, relatif au dossier de travail (exemple : sshd_config)")),
         ("get_inventory", "Renvoie l'inventaire du réseau tenu par la console PQC Radar, avec l'indice d'exposition et les actions.",
          json!({ "type": "object", "properties": {} })),
     ]
@@ -65,10 +66,13 @@ fn inside(dir: &Path, requested: &str) -> Result<PathBuf> {
     let root = dir
         .canonicalize()
         .context("dossier de travail introuvable")?;
-    let path = root
-        .join(requested)
-        .canonicalize()
-        .context("fichier introuvable dans le dossier de travail")?;
+    let path = root.join(requested).canonicalize().with_context(|| {
+        // Un petit modèle invente volontiers un chemin absolu : lui dire ce qui existe.
+        format!(
+            "fichier introuvable dans le dossier de travail. Utiliser un nom relatif. Fichiers présents : {}",
+            listing(&root)
+        )
+    })?;
     // La forme canonique résout les « .. » et les liens symboliques.
     ensure!(
         path.starts_with(&root),
@@ -76,6 +80,25 @@ fn inside(dir: &Path, requested: &str) -> Result<PathBuf> {
     );
     ensure!(path.is_file(), "ce n'est pas un fichier");
     Ok(path)
+}
+
+/// Au plus 20 noms de fichiers du dossier de travail, nettoyés comme toute donnée externe.
+fn listing(dir: &Path) -> String {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.') && clean_token(n.as_bytes(), 100).as_ref() == Some(n))
+        .collect();
+    names.sort();
+    names.truncate(20);
+    if names.is_empty() {
+        "aucun".into()
+    } else {
+        names.join(", ")
+    }
 }
 
 fn inventory_json(services: &[Service]) -> Value {
@@ -207,6 +230,14 @@ mod tests {
                 "{path}"
             );
         }
+        // Un chemin inventé : le message dit quoi demander, sans rien montrer de l'extérieur.
+        let missing = call(&ctx, "audit_config", &json!({ "path": "/etc/sshd_config" }))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            missing.ends_with("Fichiers présents : sshd_config"),
+            "{missing}"
+        );
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(base.join("secret.conf"), ctx.data_dir.join("link"))

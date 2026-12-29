@@ -41,6 +41,12 @@ Le 29/12/2026, avec llama.cpp (image `ghcr.io/ggml-org/llama.cpp:server`) et Qwe
 de paramètres quantifié, sur 4 cœurs sans GPU : le modèle a appelé le bon outil pour expliquer un
 algorithme, auditer un `sshd_config` et sonder un serveur, en 7 à 13 secondes par question.
 
+Avec **Ollama** (image `ollama/ollama`, le même modèle importé depuis son fichier GGUF) : Ollama
+lui reconnaît l'usage d'outils, les questions prennent 20 à 50 secondes sur CPU, et le bouclier
+placé devant relaie `/v1` et `/api/tags` mais refuse `/api/pull`, `/api/delete` et `DELETE`. Le
+téléchargement d'un modèle par `ollama pull` n'a pas été essayé ici.
+
 **Limite constatée :** un petit modèle reformule parfois plus que ce que l'outil a mesuré (il a
 déclaré « valide » un certificat auto-signé avant que le résumé de l'outil ne l'interdise
-explicitement). La sortie de l'outil fait foi, pas la phrase du modèle.
+explicitement ; il a aussi parlé d'« authentification » pour un réglage d'échange de clés). La
+sortie de l'outil fait foi, pas la phrase du modèle.

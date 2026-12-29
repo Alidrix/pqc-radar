@@ -26,7 +26,8 @@ fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs
 | Interface réseau retirée pendant l'écoute | le programme s'arrête avec un message, pour être relancé |
 | Connexions muettes vers la console | fermées (10 s pour la poignée de main, 20 s pour les en-têtes) |
 | Bouclier devant un modèle local | OpenSSL 3.5 négocie `X25519MLKEM768` ; OpenSSL 3.0 refusé ; 401 sans jeton ; 403 sur `/api/pull` |
-| LLM local (Qwen3 1,7 Md, llama.cpp, sans GPU) | le bon outil appelé, réponses en 4 à 15 s |
+| LLM local (Qwen3 1,7 Md, sans GPU) | llama.cpp : le bon outil appelé, 4 à 15 s ; Ollama : le bon outil, 20 à 50 s, bouclier devant vérifié |
+| Plugin Claude Code | installé depuis le dépôt : compétence et serveur MCP détectés ; appel depuis Claude Code non essayé |
 | Capteur distant vers la console | observations reçues, certificat auto-signé approuvé par `--ca` |
 | Tests aléatoires des analyseurs, un million de cas | aucun plantage |
 | `cargo audit` | aucune alerte |
