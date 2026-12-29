@@ -1,4 +1,5 @@
 //! PQC Radar : inventaire post-quantique et fuites de métadonnées d'un réseau.
+#![forbid(unsafe_code)]
 
 pub mod algo;
 pub mod assess;

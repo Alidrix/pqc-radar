@@ -1,0 +1,42 @@
+# Console et capteur sur un serveur Ubuntu (22.04 ou plus récent).
+#   sudo install -m 755 target/release/pqc-radar /usr/local/bin/
+#   sudo cp deploy/pqc-radar.service /etc/systemd/system/
+#   sudo systemctl edit pqc-radar        # adapter l'interface, l'adresse et le nom
+#   sudo systemctl enable --now pqc-radar
+#   sudo cat /var/lib/pqc-radar/console.token
+[Unit]
+Description=PQC Radar (console et capteur)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Par défaut : console locale seulement, écoute de l'interface nommée par IFACE.
+Environment=IFACE=eth0 LISTEN=127.0.0.1:8443 PQC_RADAR_DATA=/var/lib/pqc-radar
+ExecStart=/usr/local/bin/pqc-radar run --iface ${IFACE} --listen ${LISTEN}
+Restart=on-failure
+RestartSec=5
+
+# Un compte jetable, la seule capacité nécessaire à la capture, un système en lecture seule.
+DynamicUser=yes
+StateDirectory=pqc-radar
+StateDirectoryMode=0700
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_PACKET AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

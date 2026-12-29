@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use anyhow::{bail, ensure, Context, Result};
 use clap::{Args, Parser, Subcommand};
 use pqc_radar::probe::{self, Allow};
@@ -5,6 +6,7 @@ use pqc_radar::{
     assess, audit, capture, cbom, demo, ingest, inventory::Inventory, mcp, model, private_file,
     random_token, report, server, shield, tlsconf, tools,
 };
+use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -525,7 +527,16 @@ fn run_console(
         listen.to_string()
     };
     // Le jeton voyage dans le fragment de l'URL, que le navigateur n'envoie pas au serveur.
-    eprintln!("Console : {scheme}://{shown}/#{token_value}");
+    // Sous systemd ou Docker, la sortie finit dans un journal : le jeton n'y est pas écrit.
+    if demo || std::io::stderr().is_terminal() {
+        eprintln!("Console : {scheme}://{shown}/#{token_value}");
+    } else {
+        eprintln!("Console : {scheme}://{shown}/");
+        eprintln!(
+            "Jeton de la console : {}",
+            data.join("console.token").display()
+        );
+    }
     eprintln!(
         "Jeton des capteurs distants : {}",
         data.join("capteur.token").display()

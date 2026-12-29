@@ -1,44 +1,91 @@
 # PQC Radar
 
-Repère, sur un réseau d'entreprise, les connexions dont l'échange de clés n'est pas post-quantique.
-Prototype : le capteur lit les poignées de main TLS, sans rien déchiffrer.
+**Ce que votre réseau laisse lire aujourd'hui et laissera déchiffrer demain, et comment le
+fermer, sans qu'une donnée ne sorte.** Pour les entreprises et leurs infogéreurs.
 
-## Lab (serveur Linux avec Docker et Compose v2)
+Un trafic chiffré enregistré aujourd'hui pourra être déchiffré par un futur ordinateur quantique
+si son échange de clés est classique. PQC Radar écoute une copie du trafic, ne déchiffre rien, et
+dit service par service ce qui est protégé, ce qui ne l'est pas, et qui doit agir.
+
+![Console PQC Radar](docs/captures/hud.png)
+
+> Version 0.2 : un prototype fonctionnel, éprouvé en laboratoire, **pas encore sur un réseau de
+> production** ni audité.
+
+## Ce qu'il fait
+
+| | |
+|---|---|
+| **Écouter** | TLS 1.0 à 1.3, QUIC v1 et v2, SSH, DNS et HTTP en clair ; en direct ou depuis un fichier |
+| **Juger** | post-quantique, hybride, classique, obsolète, en clair ; blocage côté client ou serveur ; régressions |
+| **Vérifier** | sonde TLS et SSH (vos serveurs et ceux de vos fournisseurs), audit de nginx, Apache, sshd, HAProxy, OpenSSL |
+| **Montrer** | console « HUD » pensée pour les écrans OLED transparents, rapports direction et technique (NIS 2), CBOM CycloneDX 1.6 |
+| **Protéger** | bouclier : HTTPS post-quantique avec jeton devant un service local, notamment un serveur de LLM |
+| **Parler aux IA** | serveur MCP, compétence (skill) pour Claude, assistant pour LLM local |
+
+## Essayer
 
 ```bash
-docker compose up -d --build          # deux serveurs de test et le capteur
-docker compose run --rm client        # génère une connexion hybride et une classique
-docker compose logs -f capteur
-docker compose down
-```
+# Interface avec des données fictives
+docker build -t pqc-radar . && docker run --rm -p 127.0.0.1:8443:8443 pqc-radar
 
-Depuis un second PC (par exemple WSL sous Windows 11), avec le dépôt cloné et Docker :
+# Laboratoire réel : 9 services de test, le capteur, puis le trafic
+docker compose up -d --build
+docker compose --profile test run --rm client
+docker compose exec capteur cat /data/console.token   # https://localhost:8443/#<jeton>
+
+# Sans Docker (Rust récent, libpcap-dev, cmake)
+cargo build --release
+./target/release/pqc-radar run --demo
+```
 
 ```bash
-SERVER=IP_DU_SERVEUR docker compose run --rm --build --no-deps client
+pqc-radar probe exemple.fr:443            # ce serveur est-il prêt ?
+pqc-radar analyze capture.pcapng --out rapports/
+pqc-radar audit /etc/nginx/nginx.conf /etc/ssh/sshd_config
+sudo pqc-radar run --iface ens19          # console en direct
+pqc-radar shield --inference-only --upstream http://127.0.0.1:11434
 ```
 
-Les serveurs de test écoutent sur 4433 et 4434 : à réserver à un réseau local de confiance.
+Guide complet, dont Ubuntu Server 22.04 et Windows 11 avec WSL :
+[docs/deploiement.md](docs/deploiement.md).
 
-Le capteur écoute par défaut le pont Docker du lab. Pour une autre interface (port miroir) :
-`IFACE=ens19 docker compose up -d capteur`.
+## Dans une entreprise
 
-## Capteur seul
+![Déploiement type](docs/schemas/1-reseau-entreprise.png)
 
-```bash
-cd sensor
-cargo test
-cargo run -- --file capture.pcap --json
-```
+## Avec l'intelligence artificielle
 
-Il faut `libpcap-dev` pour compiler.
+![IA locale](docs/schemas/3-ia-locale.png)
 
-## Limites actuelles
+- [Compétence `pqc-radar`](skills/pqc-radar/SKILL.md) : à copier dans `.claude/skills/`.
+- [Serveur MCP](integrations/mcp/README.md) : `claude mcp add pqc-radar -- pqc-radar mcp --data-dir .`
+- [LLM local](integrations/local-llm/README.md) : assistant avec appel d'outils, et bouclier
+  devant le serveur du modèle.
 
-- TLS sur TCP uniquement : pas encore de QUIC, SSH, IKEv2 ni DNS.
-- Seul l'échange de clés est évalué, pas les certificats.
-- Réassemblage simple : un segment perdu ou désordonné peut faire manquer une connexion.
-- Aucun test de charge à ce jour.
-- La console et les rapports sont des maquettes (`docs/maquettes`, données fictives).
+## Documentation
 
-Ne capturez que des réseaux que vous êtes autorisé à observer.
+| Document | Contenu |
+|---|---|
+| [Déploiement](docs/deploiement.md) | laboratoire, port miroir, capteur distant, Windows et WSL, dépannage |
+| [Architecture](docs/architecture.md) | modules, verdicts, API, limites de ressources |
+| [Sécurité](docs/securite.md) | menaces, protections, ce qui n'est pas protégé |
+| [Interface](docs/interface.md) | OLED transparent, commandes |
+| [Essais](docs/tests.md) | ce qui a été vérifié, comment, et ce qui ne l'a pas été |
+| [NIS 2](docs/nis2.md) | état du texte, correspondance avec l'article 21.2 |
+| [Étude de marché](docs/etude-de-marche.md) | concurrence, positionnement, risques |
+| [Feuille de route](docs/roadmap.md) | la suite |
+| [Schémas](docs/schemas) | réseau d'entreprise, moteur, IA, laboratoire, multi-sites |
+
+## Limites à connaître
+
+- L'écoute passive ne voit ni les certificats TLS 1.3 ni ce qu'un service n'a pas échangé.
+- Pas encore de DoT, DoH, ECH, STARTTLS ni IKEv2.
+- Les certificats ne sont lus que par la sonde, qui ne vérifie pas la chaîne de confiance.
+- L'outil réduit l'exposition ; il n'anonymise pas (les adresses et les volumes restent
+  visibles sur le réseau).
+- Aucun essai sur un matériel OLED transparent, un port miroir physique ou la capture Windows.
+
+## Licence
+
+Aucune licence n'est encore choisie : en l'état, tous droits réservés.
