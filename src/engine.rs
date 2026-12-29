@@ -592,9 +592,15 @@ impl Engine {
         } else {
             &mut conn.from_client
         };
+        let before = stream.data.len();
         for (offset, bytes) in quic::crypto_frames(&plain) {
             stream.push(offset, bytes);
             self.buffered += bytes.len();
+        }
+        // Paquet répété ou sans rien de neuf : inutile de relire la poignée de main.
+        if stream.data.len() == before {
+            self.enforce_budget();
+            return;
         }
         match tls::parse_messages(&stream.data, false) {
             Some(tls::Hello::Client(hello)) if !from_server => conn.hello = Some(hello),
