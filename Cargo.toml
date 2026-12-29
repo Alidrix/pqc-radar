@@ -37,4 +37,6 @@ tower = { version = "0.5", features = ["util"] }
 
 [profile.release]
 lto = "thin"
+# Une seule unité : sinon le débit varie de 20 % selon la répartition du code par le compilateur.
+codegen-units = 1
 strip = true

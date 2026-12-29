@@ -47,8 +47,8 @@ avec des échanges enregistrés dans `tests/fixtures/`. Ce que l'écoute ne voit
 
 `cargo test --release -- --ignored --nocapture charge`
 
-100 000 connexions TLS, un million de paquets traités en mémoire sur un seul cœur : 3,1 à
-3,5 millions de paquets par seconde (22 à 25 Gbit/s). **Ce chiffre ne dit pas ce qu'une carte
+100 000 connexions TLS, un million de paquets traités en mémoire sur un seul cœur : 2,8 à
+3,4 millions de paquets par seconde (21 à 25 Gbit/s), sur sept mesures. **Ce chiffre ne dit pas ce qu'une carte
 réseau livrera** : la perte de paquets sur une vraie capture n'a pas été mesurée (le programme la signale).
 
 ## Trafic forgé
