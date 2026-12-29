@@ -1,0 +1,58 @@
+# Ce qui a été essayé, et ce qui ne l'a pas été
+
+État au 29/12/2026, version 0.2.0. Les essais marqués « CI » sont rejoués à chaque demande de
+fusion ; les autres ont été faits à la main dans un conteneur cloud (4 cœurs Xeon 2,1 GHz).
+
+## Automatiques
+
+| Essai | Contenu | Où |
+|---|---|---|
+| Tests unitaires et d'API | 57 + 8 + 1 : analyseurs, moteur, inventaire, droits d'accès, rapports, certificat | CI : Linux, Windows, macOS |
+| Essai réel du programme (`tests/smoke.sh`) | la console démarre, refuse sans jeton, rend rapports et CBOM, se sonde en hybride ; analyse d'une capture ; audit | CI : Linux, **Windows** |
+| Serveur MCP avec le client officiel | initialisation, 6 outils, appels, refus d'un fichier hors dossier et d'une cible interdite | CI : Linux, Windows |
+| Console dans un navigateur (`tests/ui/hud.js`) | 27 contrôles : jeton, radar, détail, filtres, exports, clavier, quatre tailles d'écran, aucune erreur ni requête externe | CI : Linux |
+| Laboratoire (`lab/e2e.sh`) | vrais clients contre vrais serveurs, capture sur le pont : 19 services, 19 attendus, aucune connexion vue d'un seul côté | CI : Linux |
+
+## Faits à la main
+
+| Essai | Résultat |
+|---|---|
+| Trafic lancé hors du réseau Docker, comme depuis un autre PC | 19 services sur 19 |
+| Capture à un point de traduction d'adresses | résultats incomplets, **signalés** (18 connexions vues d'un seul côté) |
+| CBOM contre le schéma officiel CycloneDX 1.6 | conforme |
+| Ubuntu Server 22.04 (conteneur) | compilation, tests et essai réel réussis |
+| Service systemd (dans un conteneur 22.04 privilégié) | actif sous un compte éphémère, fichiers en 0600/0700, capture avec `NET_RAW` seul |
+| Interface réseau retirée pendant l'écoute | le programme s'arrête avec un message, pour être relancé |
+| Connexions muettes vers la console | fermées (10 s pour la poignée de main, 20 s pour les en-têtes) |
+| Bouclier devant un modèle local | OpenSSL 3.5 négocie `X25519MLKEM768` ; OpenSSL 3.0 refusé ; 401 sans jeton ; 403 sur `/api/pull` |
+| LLM local (Qwen3 1,7 Md, llama.cpp, sans GPU) | le bon outil appelé, réponses en 4 à 15 s |
+| Capteur distant vers la console | observations reçues, certificat auto-signé approuvé par `--ca` |
+| Tests aléatoires des analyseurs, un million de cas | aucun plantage |
+| `cargo audit` | aucune alerte |
+
+## Charge
+
+`cargo test --release -- --ignored --nocapture charge`
+
+100 000 connexions TLS, un million de paquets traités en mémoire sur un seul cœur : 3,1 à
+3,3 millions de paquets par seconde (environ 23 Gbit/s). **Ce chiffre ne dit pas ce qu'une carte
+réseau livrera** : la perte de paquets sur une vraie capture n'a pas été mesurée.
+
+## Pas essayé
+
+- Aucun **écran OLED transparent** réel : le noir pur (plus de 92 % des pixels) a été mesuré sur
+  des captures d'écran seulement.
+- Aucun **port miroir** physique, aucun réseau d'entreprise.
+- Capture en direct sous **Windows** (Npcap) et WSL2.
+- Aucun **audit de sécurité externe**, pas de fuzzing de longue durée.
+- Aucun utilisateur réel : les besoins viennent de [l'étude de marché](etude-de-marche.md), pas
+  d'entretiens.
+
+## Refaire les essais
+
+```bash
+cargo test                                  # unitaires et API (libpcap-dev requis)
+cargo build --release && tests/smoke.sh target/release/pqc-radar
+lab/e2e.sh                                  # Docker Engine et Compose v2
+PROPTEST_CASES=1000000 cargo test --release --lib -- proto:: random
+```
