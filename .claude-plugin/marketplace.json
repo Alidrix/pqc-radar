@@ -1,0 +1,8 @@
+{
+  "name": "pqc-radar",
+  "owner": { "name": "Alidrix" },
+  "metadata": { "description": "PQC Radar pour Claude Code : compétence et serveur MCP" },
+  "plugins": [
+    { "name": "pqc-radar", "source": "./", "description": "Compétence et outils MCP de PQC Radar" }
+  ]
+}

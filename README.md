@@ -58,7 +58,15 @@ Guide complet, dont Ubuntu Server 22.04 et Windows 11 avec WSL :
 
 ![IA locale](docs/schemas/3-ia-locale.png)
 
-- [Compétence `pqc-radar`](skills/pqc-radar/SKILL.md) : à copier dans `.claude/skills/`.
+- **Claude Code, en une extension** (compétence et serveur MCP ; le binaire `pqc-radar` doit
+  être dans le `PATH`), une fois cette branche fusionnée :
+
+  ```
+  /plugin marketplace add Alidrix/pqc-radar
+  /plugin install pqc-radar@pqc-radar
+  ```
+
+- [Compétence `pqc-radar`](skills/pqc-radar/SKILL.md) seule : à copier dans `.claude/skills/`.
 - [Serveur MCP](integrations/mcp/README.md) : `claude mcp add pqc-radar -- pqc-radar mcp --data-dir .`
 - [LLM local](integrations/local-llm/README.md) : assistant avec appel d'outils, et bouclier
   devant le serveur du modèle.
