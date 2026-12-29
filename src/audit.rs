@@ -65,13 +65,17 @@ pub fn detect(file_name: &str, content: &str) -> Kind {
     }
 }
 
-/// `(numéro de ligne, directive, valeur)`, commentaires retirés.
+/// `(numéro de ligne, directive, valeur)`, commentaires retirés. Une ligne peut porter plusieurs
+/// directives (`server { ssl_protocols TLSv1.3; }` chez nginx).
 fn directives(content: &str) -> impl Iterator<Item = (usize, &str, &str)> {
-    content.lines().enumerate().filter_map(|(i, line)| {
-        let line = line.split('#').next()?.trim().trim_end_matches(';').trim();
-        let at = line.find(|c: char| c.is_whitespace() || c == '=')?;
-        let value = line[at..].trim_start_matches(|c: char| c.is_whitespace() || c == '=');
-        Some((i + 1, &line[..at], value.trim()))
+    content.lines().enumerate().flat_map(|(i, line)| {
+        let code = line.split('#').next().unwrap_or("");
+        code.split([';', '{', '}']).filter_map(move |part| {
+            let part = part.trim();
+            let at = part.find(|c: char| c.is_whitespace() || c == '=')?;
+            let value = part[at..].trim_start_matches(|c: char| c.is_whitespace() || c == '=');
+            Some((i + 1, &part[..at], value.trim()))
+        })
     })
 }
 
@@ -96,6 +100,25 @@ fn old_protocols(value: &str) -> bool {
             let p = p.trim_start_matches('+');
             matches!(p, "TLSv1" | "TLSv1.0" | "TLSv1.1" | "SSLv2" | "SSLv3")
         })
+}
+
+/// Versions actives après une directive `SSLProtocol` d'Apache : `(une obsolète, TLS 1.3)`.
+/// Les mots se lisent dans l'ordre : `all`, `+X` et `X` ajoutent, `-X` retire.
+fn apache_protocols(value: &str) -> (bool, bool) {
+    const ALL: [&str; 5] = ["sslv3", "tlsv1", "tlsv1.1", "tlsv1.2", "tlsv1.3"];
+    let mut enabled = [false; 5];
+    for word in value.to_ascii_lowercase().split_whitespace() {
+        let (add, name) = match word.strip_prefix('-') {
+            Some(name) => (false, name),
+            None => (true, word.strip_prefix('+').unwrap_or(word)),
+        };
+        for (i, known) in ALL.iter().enumerate() {
+            if name == "all" || name == *known {
+                enabled[i] = add;
+            }
+        }
+    }
+    (enabled[..3].contains(&true), enabled[4])
 }
 
 const FIX_GROUPS: &str =
@@ -136,6 +159,10 @@ pub fn audit(file_name: &str, content: &str) -> Audit {
                 })
                 .map(|(_, v)| v.trim()),
             (Kind::Haproxy, "ssl-default-bind-curves" | "curves") => Some(value),
+            (Kind::Haproxy, "bind") => value
+                .split_whitespace()
+                .skip_while(|&w| w != "curves")
+                .nth(1),
             (Kind::Openssl, "groups" | "curves") => Some(value),
             _ => None,
         };
@@ -174,14 +201,20 @@ pub fn audit(file_name: &str, content: &str) -> Audit {
                 }
             }
             (Kind::Apache, "sslprotocol") => {
-                let lower = value.to_ascii_lowercase();
-                let enabled_all = lower.split_whitespace().any(|p| p == "all" || p == "+all")
-                    && !(lower.contains("-tlsv1 ") || lower.ends_with("-tlsv1"));
-                if old_protocols(value) || enabled_all {
+                let (old, tls13) = apache_protocols(value);
+                if old {
                     add(
                         line,
                         "haute",
                         format!("Protocoles obsolètes possibles : {}", shown(value)),
+                        FIX_PROTOCOLS,
+                    );
+                }
+                if !tls13 {
+                    add(
+                        line,
+                        "haute",
+                        "TLSv1.3 absent : aucun échange post-quantique possible.".into(),
                         FIX_PROTOCOLS,
                     );
                 }
@@ -205,6 +238,14 @@ pub fn audit(file_name: &str, content: &str) -> Audit {
                     line,
                     "haute",
                     format!("Version minimale obsolète : {}", shown(value)),
+                    FIX_PROTOCOLS,
+                );
+            }
+            (Kind::Openssl, "maxprotocol") if !value.eq_ignore_ascii_case("TLSv1.3") => {
+                add(
+                    line,
+                    "haute",
+                    format!("Version maximale sans TLSv1.3 : {}", shown(value)),
                     FIX_PROTOCOLS,
                 );
             }
@@ -325,6 +366,32 @@ mod tests {
         assert_eq!(
             severities("openssl.cnf", "MinProtocol = TLSv1\nGroups = X25519"),
             [(1, "haute"), (2, "moyenne")]
+        );
+    }
+
+    #[test]
+    fn nothing_hides_behind_unusual_syntax() {
+        let apache = |v: &str| {
+            severities(
+                "apache.conf",
+                &format!("SSLProtocol {v}\nSSLOpenSSLConfCmd Groups X25519MLKEM768"),
+            )
+        };
+        assert_eq!(apache("-all +TLSv1.2"), [(1, "haute")]);
+        assert_eq!(apache("all -SSLv3 -TLSv1"), [(1, "haute")]);
+        assert_eq!(apache("all -SSLv3 -TLSv1 -TLSv1.1"), []);
+        assert_eq!(apache("-all +TLSv1.2 +TLSv1.3"), []);
+        assert_eq!(
+            severities("haproxy.cfg", "  bind :443 ssl crt a.pem curves X25519"),
+            [(1, "moyenne")]
+        );
+        assert_eq!(
+            severities("openssl.cnf", "MaxProtocol = TLSv1.2"),
+            [(1, "haute")]
+        );
+        assert_eq!(
+            severities("nginx.conf", "server { listen 443 ssl; ssl_protocols TLSv1 TLSv1.3; ssl_ecdh_curve X25519MLKEM768; }"),
+            [(1, "haute")]
         );
     }
 
